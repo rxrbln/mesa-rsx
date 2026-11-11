@@ -120,6 +120,13 @@ nouveau_object_channel_new(struct nouveau_object *parent, uint64_t handle, uint3
    if (ret)
       return ret;
 
+   /* kernels owning the context DMA objects (ps3rsx) return their handles */
+   if (dev->chipset < 0xc0) {
+      struct nv04_fifo *nv04 = obj->data;
+      nv04->vram = req.fb_ctxdma_handle;
+      nv04->gart = req.tt_ctxdma_handle;
+   }
+
    fifo->pushbuf = req.pushbuf_domains;
    fifo->notify = req.notifier_handle;
    obj->handle = req.channel;
@@ -142,6 +149,7 @@ nouveau_object_notifier_new(struct nouveau_object *parent, uint64_t handle,
    if (ret)
       return ret;
 
+   obj->handle = req.handle;
    ntfy->offset = req.offset;
    return 0;
 }
@@ -171,7 +179,13 @@ nouveau_object_subchan_new(struct nouveau_object *parent, uint64_t handle, uint3
       },
    };
 
-   return drmCommandWrite(drm->fd, DRM_NOUVEAU_NVIF, &args, sizeof(args));
+   int ret = drmCommandWrite(drm->fd, DRM_NOUVEAU_NVIF, &args, sizeof(args));
+   if (ret)
+      return ret;
+
+   /* the kernel copies the arguments back, ps3rsx returns the hw handle */
+   obj->handle = args.new.handle;
+   return 0;
 }
 
 /* TODO: split this interfaces up so we can verify the right parent object type gets passed in */
