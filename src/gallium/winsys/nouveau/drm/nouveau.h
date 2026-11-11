@@ -42,6 +42,7 @@ struct nouveau_drm {
    struct nouveau_object client;
    int fd;
    uint32_t version;
+   bool rsx;   /* PS3 RSX (ps3rsx kernel driver) */
 };
 
 struct nouveau_device {

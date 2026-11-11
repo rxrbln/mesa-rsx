@@ -4,6 +4,7 @@
 #include <inttypes.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 #include <xf86drm.h>
 
 #include "drm-uapi/nouveau_drm.h"
@@ -75,6 +76,7 @@ nouveau_drm_new(int fd, struct nouveau_drm **pdrm)
    drm->version = (ver->version_major << 24) |
                   (ver->version_minor << 8) |
                    ver->version_patchlevel;
+   drm->rsx = ver->name && !strcmp(ver->name, "ps3rsx");
 
    drmFreeVersion(ver);
 

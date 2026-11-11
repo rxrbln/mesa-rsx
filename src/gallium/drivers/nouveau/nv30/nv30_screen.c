@@ -424,7 +424,12 @@ nv30_screen_fence_update(struct pipe_screen *pscreen)
 {
    struct nv30_screen *screen = nv30_screen(pscreen);
    struct nv04_notify *fence = screen->fence->data;
-   return *(uint32_t *)((char *)screen->notify->map + fence->offset);
+   uint32_t v = *(volatile uint32_t *)((char *)screen->notify->map + fence->offset);
+
+   /* the RSX back end semaphore release swaps bytes 0 and 2 */
+   if (screen->base.drm->rsx)
+      v = (v & 0xff00ff00) | ((v & 0xff) << 16) | ((v >> 16) & 0xff);
+   return v;
 }
 
 static void
