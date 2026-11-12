@@ -37,8 +37,13 @@ struct nv30_miptree {
    unsigned ms_x:1;
    unsigned ms_y:1;
    int zcull;		/* RSX ZCULL region of the depth buffer, -1 none yet, -2 none */
+   int tile;		/* RSX tile region, -1 none */
    bool zcull_stale;	/* written other than by rendering */
 };
+
+unsigned nv30_tile_pitch(struct pipe_screen *pscreen, const struct pipe_resource *pt, unsigned pitch);
+void nv30_tile_bind(struct pipe_screen *pscreen, struct nv30_miptree *mt);
+void nv30_tile_release(struct pipe_screen *pscreen, struct nv30_miptree *mt);
 
 static inline struct nv30_miptree *
 nv30_miptree(struct pipe_resource *pt)

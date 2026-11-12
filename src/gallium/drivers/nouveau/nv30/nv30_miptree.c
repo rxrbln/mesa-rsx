@@ -74,6 +74,7 @@ nv30_miptree_destroy(struct pipe_screen *pscreen, struct pipe_resource *pt)
    struct nv30_miptree *mt = nv30_miptree(pt);
 
    nv30_zcull_release(nv30_screen(pscreen), mt);
+   nv30_tile_release(pscreen, mt);
    nouveau_bo_ref(NULL, &mt->base.bo);
    FREE(mt);
 }
@@ -416,10 +417,11 @@ nv30_miptree_create(struct pipe_screen *pscreen,
    struct nv30_miptree *mt = CALLOC_STRUCT(nv30_miptree);
    struct pipe_resource *pt = &mt->base.base;
    unsigned blocksz, size;
-   unsigned w, h, d, l;
+   unsigned w, h, d, l, tile_pitch;
    int ret;
 
    mt->zcull = -1;
+   mt->tile = -1;
    switch (tmpl->nr_samples) {
    case 4:
       mt->ms_mode = 0x00004000;
@@ -469,6 +471,11 @@ nv30_miptree_create(struct pipe_screen *pscreen,
       }
    }
 
+   /* RSX tiled regions: a hardware tile pitch, 64 KiB size and alignment */
+   tile_pitch = nv30_tile_pitch(pscreen, pt, mt->uniform_pitch);
+   if (tile_pitch)
+      mt->uniform_pitch = tile_pitch;
+
    if (util_format_is_compressed(pt->format)) {
       // Compressed (DXT) formats are packed tightly. We don't mark them as
       // swizzled, since their layout is largely linear. However we do end up
@@ -504,13 +511,17 @@ nv30_miptree_create(struct pipe_screen *pscreen,
       size = mt->layer_size * 6;
    }
 
-   ret = nouveau_bo_new(dev, NOUVEAU_BO_VRAM, 256, size, NULL, &mt->base.bo);
+   if (tile_pitch)
+      size = align(size, 0x10000);
+   ret = nouveau_bo_new(dev, NOUVEAU_BO_VRAM, tile_pitch ? 0x10000 : 256, size, NULL, &mt->base.bo);
    if (ret) {
       FREE(mt);
       return NULL;
    }
 
    mt->base.domain = NOUVEAU_BO_VRAM;
+   if (tile_pitch)
+      nv30_tile_bind(pscreen, mt);
    return &mt->base.base;
 }
 
@@ -534,6 +545,7 @@ nv30_miptree_from_handle(struct pipe_screen *pscreen,
    if (!mt)
       return NULL;
    mt->zcull = -1;
+   mt->tile = -1;
 
    mt->base.bo = nouveau_screen_bo_from_handle(pscreen, handle, &stride);
    if (mt->base.bo == NULL) {
