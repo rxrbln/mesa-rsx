@@ -1127,8 +1127,20 @@ _nvfx_fragprog_translate(uint16_t oclass, struct nv30_fragprog *fp, struct util_
    }
    util_dynarray_append(&insns, fp->insn_len);
 
-   /* after the branch target of the end: B8 stores blue, G8B8 green and
-    * blue (in memory order), from red and red, green */
+   /* after the branch target of the end: color 0 to the other render targets */
+   if (fp->color_broadcast) {
+      const struct nvfx_src none = nvfx_src(nvfx_reg(NVFXSR_NONE, 0));
+      /* result hw is written as half register 2 * hw */
+      struct nvfx_src res = nvfx_src(nvfx_reg(NVFXSR_OUTPUT, 0));
+
+      for (unsigned hw = 2; hw <= 4; hw++) {
+         nvfx_fp_emit(fpc, arith(0, MOV, nvfx_reg(NVFXSR_OUTPUT, hw), NVFX_FP_MASK_ALL, res, none, none));
+         fpc->color_outputs |= 1u << hw;
+      }
+   }
+
+   /* B8 stores blue, G8B8 green and blue (in memory order), from red and
+    * red, green */
    if (fp->rt_remap) {
       const struct nvfx_src none = nvfx_src(nvfx_reg(NVFXSR_NONE, 0));
       const bool g8b8 = fp->rt_remap == NV30_RT_REMAP_G8B8;

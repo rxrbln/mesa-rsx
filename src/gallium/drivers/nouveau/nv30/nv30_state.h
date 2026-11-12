@@ -116,6 +116,7 @@ enum nv30_rt_remap {
 };
 
 #define NV30_FRAGPROG_KEY_PCOORD_FLIP 4
+#define NV30_FRAGPROG_KEY_BROADCAST   8
 
 /* translated code of a fragment program variant */
 struct nv30_fragprog_code {
@@ -157,11 +158,12 @@ struct nv30_fragprog {
    uint32_t rt_enable;
 
    /* code per variant (nv30_fragprog_key): B8/G8B8 render targets
-    * (nv30_rt_remap), point coordinates from the lower left; the current
-    * one lives in the fields above */
+    * (nv30_rt_remap), point coordinates from the lower left, color 0 to all
+    * of several render targets; the current one lives in the fields above */
    unsigned rt_remap;
    bool pcoord_flip;
-   struct nv30_fragprog_code variant[8];
+   bool color_broadcast;
+   struct nv30_fragprog_code variant[16];
 };
 
 struct nv30_vertex_element {

@@ -77,6 +77,9 @@ nv30_validate_fb(struct nv30_context *nv30)
          rt_format |= NV30_3D_RT_FORMAT_ZETA_Z24S8;
       else
          rt_format |= NV30_3D_RT_FORMAT_ZETA_Z16;
+      /* no attachment at all: still a valid surface layout */
+      if (!fb->nr_cbufs)
+         rt_format |= NV30_3D_RT_FORMAT_TYPE_LINEAR;
    }
 
    /* hardware rounds down render target offset to 64 bytes, but surfaces
@@ -392,8 +395,12 @@ nv30_validate_fragment(struct nv30_context *nv30)
    struct nouveau_pushbuf *push = nv30->base.pushbuf;
    struct nv30_fragprog *fp = nv30->fragprog.program;
 
+   /* NV40 broadcasts color 0 without the MRT bit; the RSX keeps GCM's MRT
+    * modes and copies color 0 in the program (nv30_fragprog_key)
+    */
    BEGIN_NV04(push, NV30_3D(RT_ENABLE), 1);
-   PUSH_DATA (push, nv30->state.rt_enable & (fp ? ~fp->rt_enable : 0x1f));
+   PUSH_DATA (push, nv30->state.rt_enable &
+                    (fp && !nv30->screen->base.drm->rsx ? ~fp->rt_enable : 0x1f));
    BEGIN_NV04(push, NV30_3D(COORD_CONVENTIONS), 1);
    PUSH_DATA (push, (fp ? fp->coord_conventions : 0) | nv30->framebuffer.height);
 }
