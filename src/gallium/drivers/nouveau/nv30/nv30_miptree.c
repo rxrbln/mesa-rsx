@@ -441,8 +441,12 @@ nv30_miptree_create(struct pipe_screen *pscreen,
    d = (pt->target == PIPE_TEXTURE_3D) ? pt->depth0 : 1;
    blocksz = util_format_get_blocksize(pt->format);
 
+   /* the swizzled layout of formats wider than 32 bit (FP16/FP32) is not
+    * known, keep them linear; compressed formats are handled below
+    */
    if ((pt->target == PIPE_TEXTURE_RECT) ||
        (pt->bind & PIPE_BIND_SCANOUT) ||
+       (blocksz > 4 && !util_format_is_compressed(pt->format)) ||
        !util_is_power_of_two_or_zero(pt->width0) ||
        !util_is_power_of_two_or_zero(pt->height0) ||
        !util_is_power_of_two_or_zero(pt->depth0) ||

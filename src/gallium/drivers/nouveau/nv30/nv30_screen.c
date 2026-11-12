@@ -210,7 +210,7 @@ nv30_init_screen_caps(struct nv30_screen *screen)
    caps->device_reset_status_query = false;
    caps->max_shader_patch_varyings = 0;
    caps->texture_float_linear = false;
-   caps->texture_half_float_linear = false;
+   caps->texture_half_float_linear = eng3d->oclass >= NV40_3D_CLASS;
    caps->texture_query_samples = false;
    caps->force_persample_interp = false;
    caps->copy_between_compressed_and_plain_formats = false;
@@ -301,6 +301,25 @@ nv30_init_screen_caps(struct nv30_screen *screen)
    caps->max_texture_lod_bias = 15.0;
 }
 
+/* NV40 class (and the RSX) samples and renders FP16 and FP32, blends and
+ * filters FP16; NV30 does none of it
+ */
+static unsigned
+nv40_float_bindings(enum pipe_format format)
+{
+   switch (format) {
+   case PIPE_FORMAT_R16G16B16A16_FLOAT:
+      return PIPE_BIND_SAMPLER_VIEW | PIPE_BIND_RENDER_TARGET | PIPE_BIND_BLENDABLE;
+   case PIPE_FORMAT_R32G32B32A32_FLOAT:
+   case PIPE_FORMAT_R32_FLOAT:
+      return PIPE_BIND_SAMPLER_VIEW | PIPE_BIND_RENDER_TARGET;
+   case PIPE_FORMAT_R16G16_FLOAT:
+      return PIPE_BIND_SAMPLER_VIEW;
+   default:
+      return 0;
+   }
+}
+
 static bool
 nv30_screen_is_format_supported(struct pipe_screen *pscreen,
                                 enum pipe_format format,
@@ -335,7 +354,12 @@ nv30_screen_is_format_supported(struct pipe_screen *pscreen,
       bindings &= ~PIPE_BIND_INDEX_BUFFER;
    }
 
-   return (nv30_format_info(pscreen, format)->bindings & bindings) == bindings;
+   unsigned supported = nv30_format_info(pscreen, format)->bindings;
+
+   if (nv30_screen(pscreen)->eng3d->oclass >= NV40_3D_CLASS)
+      supported |= nv40_float_bindings(format);
+
+   return (supported & bindings) == bindings;
 }
 
 // todo:
