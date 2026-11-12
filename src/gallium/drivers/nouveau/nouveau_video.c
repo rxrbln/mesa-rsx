@@ -496,6 +496,17 @@ nouveau_decoder_destroy(struct pipe_video_codec *decoder)
    FREE(dec);
 }
 
+/* the VPE MPEG engine of NV4x/G8x; LV1 creates no MPEG objects on the PS3 RSX */
+static bool
+nouveau_vpe_supported(const struct nouveau_screen *screen)
+{
+   const unsigned chipset = screen->device->chipset;
+
+   if (screen->drm->rsx)
+      return false;
+   return chipset >= 0x40 && (chipset < 0x98 || chipset == 0xa0);
+}
+
 static struct pipe_video_codec *
 nouveau_create_decoder(struct pipe_context *context,
                        const struct pipe_video_codec *templ,
@@ -514,9 +525,7 @@ nouveau_create_decoder(struct pipe_context *context,
 
    if (u_reduce_video_profile(templ->profile) != PIPE_VIDEO_FORMAT_MPEG12)
       return NULL;
-   if (screen->device->chipset >= 0x98 && screen->device->chipset != 0xa0)
-      return NULL;
-   if (screen->device->chipset < 0x40)
+   if (!nouveau_vpe_supported(screen))
       return NULL;
 
    dec = CALLOC_STRUCT(nouveau_decoder);
@@ -771,9 +780,7 @@ nouveau_video_buffer_create(struct pipe_context *pipe,
     * hardware decoder is only supported on some chipsets
     * and it only supports the NV12 format
     */
-   if (templat->buffer_format != PIPE_FORMAT_NV12 ||
-       (screen->device->chipset >= 0x98 && screen->device->chipset != 0xa0) ||
-       screen->device->chipset < 0x40)
+   if (templat->buffer_format != PIPE_FORMAT_NV12 || !nouveau_vpe_supported(screen))
       return vl_video_buffer_create(pipe, templat);
 
    assert(pipe_format_to_chroma_format(templat->buffer_format) == PIPE_VIDEO_CHROMA_FORMAT_420);
@@ -830,7 +837,8 @@ nouveau_screen_get_video_param(struct pipe_screen *pscreen,
 {
    switch (param) {
    case PIPE_VIDEO_CAP_SUPPORTED:
-      return entrypoint >= PIPE_VIDEO_ENTRYPOINT_IDCT &&
+      return nouveau_vpe_supported(nouveau_screen(pscreen)) &&
+         entrypoint >= PIPE_VIDEO_ENTRYPOINT_IDCT &&
          u_reduce_video_profile(profile) == PIPE_VIDEO_FORMAT_MPEG12;
    case PIPE_VIDEO_CAP_MAX_WIDTH:
    case PIPE_VIDEO_CAP_MAX_HEIGHT:
