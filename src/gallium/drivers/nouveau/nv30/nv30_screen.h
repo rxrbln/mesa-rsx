@@ -32,11 +32,6 @@ struct nv30_screen {
    /* GPU offsets of the fence and the query notifier (RSX, else 0) */
    uint32_t fence_offset;
    uint32_t query_offset;
-   /* RSX: another client may have run since the last kick, the 3D state and
-    * the vertex program memory are gone (vp_gen counts the losses)
-    */
-   bool hw_lost;
-   uint32_t vp_gen;
    struct list_head queries;
 
    struct nouveau_object *null;

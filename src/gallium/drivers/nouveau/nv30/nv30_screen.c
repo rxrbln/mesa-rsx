@@ -466,9 +466,7 @@ nv30_screen_fence_update(struct pipe_screen *pscreen)
    return v;
 }
 
-/* object binds and default state; on the RSX again after every kick, the
- * channels share one 3D state
- */
+/* object binds and default state */
 void
 nv30_screen_emit_init(struct nv30_screen *screen, struct nouveau_pushbuf *push)
 {
