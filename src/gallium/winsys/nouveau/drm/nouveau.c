@@ -1148,7 +1148,8 @@ pushbuf_dump(struct nouveau_device *dev,
       if (!bo->map)
          continue;
 
-      if (dev->info.cls_eng3d) {
+      /* the decoder knows the Fermi+ method headers only */
+      if (dev->info.cls_eng3d >= 0x9097) {
          struct nv_push push = {
             .start = bgn,
             .end = end
