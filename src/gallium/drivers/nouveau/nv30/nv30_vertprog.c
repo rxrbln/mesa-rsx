@@ -172,6 +172,13 @@ nv30_vertprog_validate(struct nv30_context *nv30)
       upload_data = true;
    }
 
+   /* RSX: another client overwrote the program memory since the upload */
+   if (vp->upload_gen != nv30->screen->vp_gen) {
+      upload_code = true;
+      upload_data = vp->nr_consts != 0;
+      vp->upload_gen = nv30->screen->vp_gen;
+   }
+
    if (vp->nr_consts) {
       struct nv04_resource *res = nv04_resource(nv30->vertprog.constbuf);
 

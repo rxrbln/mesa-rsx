@@ -77,6 +77,9 @@ struct nv30_vertprog_data {
    float value[4];
 };
 
+/* dwords for a full 3D state with vertex program upload and a draw */
+#define NV30_RSX_STATE_RESERVE 8192
+
 struct nv30_vertprog {
    struct pipe_shader_state pipe;
    struct tgsi_shader_info info;
@@ -98,6 +101,7 @@ struct nv30_vertprog {
 
    struct nouveau_heap *exec;
    struct nouveau_heap *data;
+   uint32_t upload_gen;	/* nv30_screen::vp_gen of the last upload */
    uint32_t ir;
    uint32_t or;
    void *nvfx;

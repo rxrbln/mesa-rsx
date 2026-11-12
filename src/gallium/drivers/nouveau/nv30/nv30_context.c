@@ -45,6 +45,10 @@ nv30_context_kick_notify(struct nouveau_pushbuf *push)
       return false;
    _nouveau_fence_update(screen, true);
 
+   /* the RSX channel is shared with other clients */
+   if (screen->drm->rsx)
+      nv30_screen(&screen->base)->hw_lost = true;
+
    if (push->bufctx) {
       struct nouveau_bufref *bref;
       LIST_FOR_EACH_ENTRY(bref, &push->bufctx->current, thead) {

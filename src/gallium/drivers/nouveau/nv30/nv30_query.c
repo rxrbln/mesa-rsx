@@ -156,7 +156,7 @@ nv30_query_begin(struct pipe_context *pipe, struct pipe_query *pq)
       q->qo[0] = nv30_query_object_new(nv30->screen);
       if (q->qo[0]) {
          BEGIN_NV04(push, NV30_3D(QUERY_GET), 1);
-         PUSH_DATA (push, (q->report << 24) | q->qo[0]->hw->start);
+         PUSH_DATA (push, (q->report << 24) | (nv30->screen->query_offset + q->qo[0]->hw->start));
       }
       break;
    case PIPE_QUERY_TIMESTAMP:
@@ -185,7 +185,7 @@ nv30_query_end(struct pipe_context *pipe, struct pipe_query *pq)
    q->qo[1] = nv30_query_object_new(screen);
    if (q->qo[1]) {
       BEGIN_NV04(push, NV30_3D(QUERY_GET), 1);
-      PUSH_DATA (push, (q->report << 24) | q->qo[1]->hw->start);
+      PUSH_DATA (push, (q->report << 24) | (screen->query_offset + q->qo[1]->hw->start));
    }
 
    if (q->enable) {
@@ -261,7 +261,7 @@ nv40_query_render_condition(struct pipe_context *pipe,
    }
 
    BEGIN_NV04(push, SUBC_3D(0x1e98), 1);
-   PUSH_DATA (push, 0x02000000 | q->qo[1]->hw->start);
+   PUSH_DATA (push, 0x02000000 | (nv30->screen->query_offset + q->qo[1]->hw->start));
 }
 
 static void

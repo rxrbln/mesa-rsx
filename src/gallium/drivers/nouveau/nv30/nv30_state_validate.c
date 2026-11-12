@@ -522,6 +522,19 @@ nv30_state_validate(struct nv30_context *nv30, uint32_t mask, bool hwtnl)
    struct nouveau_bufref *bref;
    struct state_validate *validate;
 
+   /* RSX: state and the following draw in one submission, everything again
+    * after a kick (the channel is shared, no 3D state is saved per client)
+    */
+   if (nv30->screen->base.drm->rsx) {
+      PUSH_SPACE(push, NV30_RSX_STATE_RESERVE);
+      if (nv30->screen->hw_lost) {
+         nv30->screen->hw_lost = false;
+         nv30->screen->vp_gen++;
+         nv30->screen->cur_ctx = NULL;
+         nv30_screen_emit_init(nv30->screen, push);
+      }
+   }
+
    if (nv30->screen->cur_ctx != nv30)
       nv30_state_context_switch(nv30);
 

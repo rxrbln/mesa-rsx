@@ -14,6 +14,9 @@
 
 struct nv30_context;
 
+/* ps3rsx reports area: the report DMA object starts here */
+#define NV30_RSX_REPORTS_REPORT 0x1400
+
 struct nv30_screen {
    struct nouveau_screen base;
 
@@ -26,6 +29,14 @@ struct nv30_screen {
 
    struct nouveau_object *query;
    struct nouveau_heap *query_heap;
+   /* GPU offsets of the fence and the query notifier (RSX, else 0) */
+   uint32_t fence_offset;
+   uint32_t query_offset;
+   /* RSX: another client may have run since the last kick, the 3D state and
+    * the vertex program memory are gone (vp_gen counts the losses)
+    */
+   bool hw_lost;
+   uint32_t vp_gen;
    struct list_head queries;
 
    struct nouveau_object *null;
@@ -43,6 +54,9 @@ struct nv30_screen {
 
    unsigned max_sample_count;
 };
+
+void
+nv30_screen_emit_init(struct nv30_screen *screen, struct nouveau_pushbuf *push);
 
 static inline struct nv30_screen *
 nv30_screen(struct pipe_screen *pscreen)
