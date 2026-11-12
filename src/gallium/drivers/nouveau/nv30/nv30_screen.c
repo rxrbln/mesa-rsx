@@ -152,7 +152,8 @@ nv30_init_screen_caps(struct nv30_screen *screen)
    caps->emulate_nonfixed_primitive_restart = false;
    caps->depth_clip_disable_separate = false;
    caps->max_dual_source_render_targets = 0;
-   caps->fragment_shader_texture_lod = false;
+   /* TXL (NV40) and TXD */
+   caps->fragment_shader_texture_lod = eng3d->oclass >= NV40_3D_CLASS;
    caps->fragment_shader_derivatives = false;
    caps->indep_blend_enable = false;
    caps->indep_blend_func = false;

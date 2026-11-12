@@ -741,6 +741,10 @@ nvfx_fragprog_parse_instruction(struct nvfx_fpc *fpc,
    case TGSI_OPCODE_TXP:
       nvfx_fp_emit(fpc, tex(sat, TXP, unit, dst, mask, src[0], none, none));
       break;
+   case TGSI_OPCODE_TXD:
+      /* NV_fragment_program TXD: coordinate, d/dx, d/dy */
+      nvfx_fp_emit(fpc, nvfx_insn(sat, NVFX_FP_OP_OPCODE_TXD, unit, dst, mask, src[0], src[1], src[2]));
+      break;
 
    case TGSI_OPCODE_IF:
       // MOVRC0 R31 (TR0.xyzw), R<src>:
