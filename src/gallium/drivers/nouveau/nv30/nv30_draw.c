@@ -138,6 +138,8 @@ nv30_render_draw_elements(struct vbuf_render *render,
    if (!nv30_state_validate(nv30, ~0, false))
       return;
 
+   /* the whole primitive in one submission (shared channel on the RSX) */
+   PUSH_SPACE(push, count / 2 + count / 2 / NV04_PFIFO_MAX_PACKET_LEN + 16);
    BEGIN_NV04(push, NV30_3D(VERTEX_BEGIN_END), 1);
    PUSH_DATA (push, r->prim);
 
@@ -183,6 +185,7 @@ nv30_render_draw_arrays(struct vbuf_render *render, unsigned start, uint nr)
    if (!nv30_state_validate(nv30, ~0, false))
       return;
 
+   PUSH_SPACE(push, ps + 16);
    BEGIN_NV04(push, NV30_3D(VERTEX_BEGIN_END), 1);
    PUSH_DATA (push, r->prim);
 

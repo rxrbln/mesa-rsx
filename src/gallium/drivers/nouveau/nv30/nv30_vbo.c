@@ -27,6 +27,7 @@
 #include "util/u_draw.h"
 #include "util/u_inlines.h"
 #include "util/u_prim.h"
+#include "util/u_upload_mgr.h"
 #include "translate/translate.h"
 
 #include "nouveau_fence.h"
@@ -359,6 +360,53 @@ nv30_vertex_state_bind(struct pipe_context *pipe, void *hwcso)
    nv30->dirty |= NV30_NEW_VERTEX;
 }
 
+/*
+ * RSX: all GL clients share one channel, so a kick between VERTEX_BEGIN_END
+ * and its STOP lets other clients' and the kernel's methods into the open
+ * primitive (PGRAPH DMA_WIDTH_B). Reserve the whole primitive before it starts.
+ */
+static inline void
+nv30_prim_space(struct nouveau_pushbuf *push, unsigned data_dwords)
+{
+   PUSH_SPACE_EX(push, data_dwords + data_dwords / NV04_PFIFO_MAX_PACKET_LEN + 16, 2, 0);
+}
+
+/* RSX: client and 8 bit indices into the stream uploader (16 bit), drawn as index array */
+static struct pipe_resource *
+nv30_upload_indices(struct nv30_context *nv30, const struct pipe_draw_info *info,
+                    unsigned start, unsigned count, unsigned *index_size, unsigned *offset)
+{
+   unsigned size = info->index_size == 1 ? 2 : info->index_size;
+   struct pipe_resource *res = NULL;
+   const uint8_t *src;
+   void *dst;
+   unsigned i;
+
+   if (info->has_user_indices)
+      src = info->index.user;
+   else
+      src = nouveau_resource_map_offset(&nv30->base, nv04_resource(info->index.resource),
+                                        0, NOUVEAU_BO_RD);
+   if (!src)
+      return NULL;
+   src += start * info->index_size;
+
+   u_upload_alloc_ref(nv30->base.pipe.stream_uploader, 0, count * size, 4, offset, &res, &dst);
+   if (res) {
+      if (info->index_size == 1) {
+         for (i = 0; i < count; i++)
+            ((uint16_t *)dst)[i] = src[i];
+      } else {
+         memcpy(dst, src, count * size);
+      }
+      u_upload_unmap(nv30->base.pipe.stream_uploader);
+      *index_size = size;
+   }
+   if (!info->has_user_indices)
+      nouveau_resource_unmap(nv04_resource(info->index.resource));
+   return res;
+}
+
 static void
 nv30_draw_arrays(struct nv30_context *nv30,
                  unsigned mode, unsigned start, unsigned count,
@@ -369,6 +417,7 @@ nv30_draw_arrays(struct nv30_context *nv30,
 
    prim = nv30_prim_gl(mode);
 
+   nv30_prim_space(push, DIV_ROUND_UP(count, 256));
    BEGIN_NV04(push, NV30_3D(VERTEX_BEGIN_END), 1);
    PUSH_DATA (push, prim);
    while (count) {
@@ -493,6 +542,14 @@ nv30_draw_elements(struct nv30_context *nv30, bool shorten,
    struct nouveau_pushbuf *push = nv30->base.pushbuf;
    struct nouveau_object *eng3d = nv30->screen->eng3d;
    unsigned prim = nv30_prim_gl(mode);
+   struct pipe_resource *upload = NULL;
+   unsigned offset = 0;
+
+   if (nv30->screen->base.drm->rsx && (info->has_user_indices || index_size == 1)) {
+      upload = nv30_upload_indices(nv30, info, start, count, &index_size, &offset);
+      if (upload)
+         start = 0;
+   }
 
    if (eng3d->oclass >= NV40_3D_CLASS && index_bias != nv30->state.index_bias) {
       BEGIN_NV04(push, NV40_3D(VB_ELEMENT_BASE), 1);
@@ -501,12 +558,12 @@ nv30_draw_elements(struct nv30_context *nv30, bool shorten,
    }
 
    if (eng3d->oclass == NV40_3D_CLASS && index_size > 1 &&
-       !info->has_user_indices) {
-      struct nv04_resource *res = nv04_resource(info->index.resource);
-      unsigned offset = 0;
+       (upload || !info->has_user_indices)) {
+      struct nv04_resource *res = nv04_resource(upload ? upload : info->index.resource);
 
       assert(nouveau_resource_mapped_by_gpu(&res->base));
 
+      nv30_prim_space(push, DIV_ROUND_UP(count, 256));
       BEGIN_NV04(push, NV30_3D(IDXBUF_OFFSET), 2);
       PUSH_RESRC(push, NV30_3D(IDXBUF_OFFSET), BUFCTX_IDXBUF, res, offset,
                        NOUVEAU_BO_LOW | NOUVEAU_BO_RD, 0, 0);
@@ -536,6 +593,7 @@ nv30_draw_elements(struct nv30_context *nv30, bool shorten,
       BEGIN_NV04(push, NV30_3D(VERTEX_BEGIN_END), 1);
       PUSH_DATA (push, NV30_3D_VERTEX_BEGIN_END_STOP);
       PUSH_RESET(push, BUFCTX_IDXBUF);
+      pipe_resource_reference(&upload, NULL);
    } else {
       const void *data;
       if (!info->has_user_indices)
@@ -547,6 +605,7 @@ nv30_draw_elements(struct nv30_context *nv30, bool shorten,
       if (!data)
          return;
 
+      nv30_prim_space(push, count);
       BEGIN_NV04(push, NV30_3D(VERTEX_BEGIN_END), 1);
       PUSH_DATA (push, prim);
       switch (index_size) {
@@ -597,7 +656,8 @@ nv30_draw_vbo(struct pipe_context *pipe, const struct pipe_draw_info *info,
    /* For picking only a few vertices from a large user buffer, push is better,
     * if index count is larger and we expect repeated vertices, suggest upload.
     */
-   nv30->vbo_push_hint = /* the 64 is heuristic */
+   /* RSX: no vertex data inline between VERTEX_BEGIN_END and STOP, see nv30_prim_space */
+   nv30->vbo_push_hint = !nv30->screen->base.drm->rsx && /* the 64 is heuristic */
       !(info->index_size &&
         info->index_bounds_valid &&
         ((info->max_index - info->min_index + 64) < draws[0].count));
