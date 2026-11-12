@@ -31,6 +31,28 @@
 #include "nv30/nv30_format.h"
 #include "nv30/nv30_winsys.h"
 
+/* RCOMP 0 is no comparison: the constant NEVER (and ALWAYS) results replace
+ * the texture sourced channels of the remap instead
+ */
+static uint32_t
+nv30_fragtex_swizzle(const struct nv30_sampler_view *sv, const struct nv30_sampler_state *ss)
+{
+   uint32_t swz = sv->swz;
+   unsigned c;
+
+   if (ss->pipe.compare_mode != PIPE_TEX_COMPARE_R_TO_TEXTURE ||
+       (ss->pipe.compare_func != PIPE_FUNC_NEVER && ss->pipe.compare_func != PIPE_FUNC_ALWAYS))
+      return swz;
+
+   for (c = 0; c < 4; c++) {
+      const unsigned shift = NV30_3D_TEX_SWIZZLE_S0_W__SHIFT + c * 2;
+
+      if (((swz >> shift) & 3) == (NV30_3D_TEX_SWIZZLE_S0_W_S1 >> NV30_3D_TEX_SWIZZLE_S0_W__SHIFT))
+         swz = (swz & ~(3u << shift)) | ((ss->pipe.compare_func == PIPE_FUNC_ALWAYS) << shift);
+   }
+   return swz;
+}
+
 void
 nv30_fragtex_validate(struct nv30_context *nv30)
 {
@@ -134,7 +156,7 @@ nv30_fragtex_validate(struct nv30_context *nv30)
                           NV30_3D_TEX_FORMAT_DMA1);
          PUSH_DATA (push, sv->wrap | (ss->wrap & sv->wrap_mask));
          PUSH_DATA (push, enable);
-         PUSH_DATA (push, sv->swz);
+         PUSH_DATA (push, nv30_fragtex_swizzle(sv, ss));
          PUSH_DATA (push, filter);
          PUSH_DATA (push, sv->npot_size0);
          PUSH_DATA (push, ss->bcol);
