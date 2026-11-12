@@ -36,6 +36,8 @@ struct nv30_miptree {
    unsigned ms_mode;
    unsigned ms_x:1;
    unsigned ms_y:1;
+   int zcull;		/* RSX ZCULL region of the depth buffer, -1 none yet, -2 none */
+   bool zcull_stale;	/* written other than by rendering */
 };
 
 static inline struct nv30_miptree *

@@ -73,6 +73,7 @@ nv30_miptree_destroy(struct pipe_screen *pscreen, struct pipe_resource *pt)
 {
    struct nv30_miptree *mt = nv30_miptree(pt);
 
+   nv30_zcull_release(nv30_screen(pscreen), mt);
    nouveau_bo_ref(NULL, &mt->base.bo);
    FREE(mt);
 }
@@ -150,6 +151,7 @@ nv30_resource_copy_region(struct pipe_context *pipe,
    struct nv30_context *nv30 = nv30_context(pipe);
    struct nv30_rect src, dst;
 
+   nv30_zcull_touch(nv30, dstres);
    if (dstres->target == PIPE_BUFFER && srcres->target == PIPE_BUFFER) {
       nouveau_copy_buffer(&nv30->base,
                           nv04_resource(dstres), dstx,
@@ -222,6 +224,7 @@ nv30_blit(struct pipe_context *pipe,
    struct nv30_context *nv30 = nv30_context(pipe);
    struct pipe_blit_info info = *blit_info;
 
+   nv30_zcull_touch(nv30, info.dst.resource);
    if (info.src.resource->nr_samples > 1 &&
        info.dst.resource->nr_samples <= 1 &&
        !util_format_is_depth_or_stencil(info.src.resource->format) &&
@@ -382,6 +385,8 @@ nv30_miptree_transfer_unmap(struct pipe_context *pipe,
 
    if (ptx->usage & PIPE_MAP_WRITE) {
       bool is_3d = mt->base.base.target == PIPE_TEXTURE_3D;
+
+      nv30_zcull_touch(nv30, &mt->base.base);
       for (i = 0; i < tx->base.box.depth; ++i) {
          nv30_transfer_rect(nv30, NEAREST, &tx->tmp, &tx->img);
          if (is_3d && mt->swizzled)
@@ -414,6 +419,7 @@ nv30_miptree_create(struct pipe_screen *pscreen,
    unsigned w, h, d, l;
    int ret;
 
+   mt->zcull = -1;
    switch (tmpl->nr_samples) {
    case 4:
       mt->ms_mode = 0x00004000;
@@ -527,6 +533,7 @@ nv30_miptree_from_handle(struct pipe_screen *pscreen,
    mt = CALLOC_STRUCT(nv30_miptree);
    if (!mt)
       return NULL;
+   mt->zcull = -1;
 
    mt->base.bo = nouveau_screen_bo_from_handle(pscreen, handle, &stride);
    if (mt->base.bo == NULL) {

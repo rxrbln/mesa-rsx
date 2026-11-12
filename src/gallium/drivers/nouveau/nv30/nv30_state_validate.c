@@ -433,6 +433,7 @@ static struct state_validate hwtnl_validate_list[] = {
     { nv30_validate_fb,            NV30_NEW_FRAMEBUFFER },
     { nv30_validate_blend,         NV30_NEW_BLEND | NV30_NEW_FRAMEBUFFER },
     { nv30_validate_zsa,           NV30_NEW_ZSA | NV30_NEW_FRAMEBUFFER },
+    { nv30_zcull_validate,         NV30_NEW_ZSA | NV30_NEW_FRAMEBUFFER },
     { nv30_validate_rasterizer,    NV30_NEW_RASTERIZER },
     { nv30_validate_multisample,   NV30_NEW_SAMPLE_MASK | NV30_NEW_BLEND |
                                    NV30_NEW_RASTERIZER },
@@ -466,6 +467,7 @@ static struct state_validate swtnl_validate_list[] = {
     { nv30_validate_fb,            NV30_NEW_FRAMEBUFFER },
     { nv30_validate_blend,         NV30_NEW_BLEND | NV30_NEW_FRAMEBUFFER },
     { nv30_validate_zsa,           NV30_NEW_ZSA | NV30_NEW_FRAMEBUFFER },
+    { nv30_zcull_validate,         NV30_NEW_ZSA | NV30_NEW_FRAMEBUFFER },
     { nv30_validate_rasterizer,    NV30_NEW_RASTERIZER },
     { nv30_validate_multisample,   NV30_NEW_SAMPLE_MASK | NV30_NEW_BLEND |
                                    NV30_NEW_RASTERIZER },

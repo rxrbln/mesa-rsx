@@ -55,6 +55,8 @@ struct nv30_context {
       int index_bias;
       bool prim_restart;
       struct nv30_fragprog *fragprog;
+      bool zcull_en;
+      struct nv30_miptree *zcull_mt;
    } state;
 
    uint32_t dirty;
@@ -169,6 +171,11 @@ nv30_rt_remap(struct nv30_context *nv30);
 
 void
 nv30_vertprog_set_instance(struct nv30_context *nv30, unsigned instance);
+
+void nv30_zcull_validate(struct nv30_context *nv30);
+void nv30_zcull_clear(struct nv30_context *nv30, bool depth, bool stencil);
+void nv30_zcull_touch(struct nv30_context *nv30, struct pipe_resource *pt);
+void nv30_zcull_release(struct nv30_screen *screen, struct nv30_miptree *mt);
 
 void
 nv30_texture_init(struct pipe_context *pipe);

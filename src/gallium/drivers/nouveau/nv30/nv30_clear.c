@@ -133,6 +133,9 @@ nv30_clear(struct pipe_context *pipe, unsigned buffers,
    PUSH_DATA (push, colr);
    PUSH_DATA (push, mode);
 
+   if (buffers & (PIPE_CLEAR_DEPTH | PIPE_CLEAR_STENCIL))
+      nv30_zcull_clear(nv30, buffers & PIPE_CLEAR_DEPTH, buffers & PIPE_CLEAR_STENCIL);
+
    nv30_state_release(nv30);
 
    /* If we are clearing texture currently bound for sampling we need to invalidate the cache. */
