@@ -461,7 +461,8 @@ nv30_miptree_create(struct pipe_screen *pscreen,
        mt->ms_mode) {
       mt->uniform_pitch = util_format_get_nblocksx(pt->format, w) * blocksz;
       mt->uniform_pitch = align(mt->uniform_pitch, 64);
-      if (pt->bind & PIPE_BIND_SCANOUT) {
+      /* ps3av scans out with pitch = width * 4 */
+      if ((pt->bind & PIPE_BIND_SCANOUT) && !nv30_screen(pscreen)->base.drm->rsx) {
          struct nv30_screen *screen = nv30_screen(pscreen);
          int pitch_align = MAX2(
                screen->eng3d->oclass >= NV40_3D_CLASS ? 1024 : 256,
