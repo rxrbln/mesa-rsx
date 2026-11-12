@@ -36,6 +36,7 @@
 #include "nv30/nv30_format.h"
 #include "nv30/nv30_winsys.h"
 
+/* a constant attribute: stride 0, or an instanced one at nv30->instance */
 static void
 nv30_emit_vtxattr(struct nv30_context *nv30, struct pipe_vertex_buffer *vb,
                   struct pipe_vertex_element *ve, unsigned attr)
@@ -43,11 +44,13 @@ nv30_emit_vtxattr(struct nv30_context *nv30, struct pipe_vertex_buffer *vb,
    const unsigned nc = util_format_get_nr_components(ve->src_format);
    struct nouveau_pushbuf *push = nv30->base.pushbuf;
    struct nv04_resource *res = nv04_resource(vb->buffer.resource);
+   unsigned offset = vb->buffer_offset + ve->src_offset;
    const void *data;
    float v[4];
 
-   data = nouveau_resource_map_offset(&nv30->base, res, vb->buffer_offset +
-                                      ve->src_offset, NOUVEAU_BO_RD);
+   if (ve->instance_divisor)
+      offset += nv30->instance / ve->instance_divisor * ve->src_stride;
+   data = nouveau_resource_map_offset(&nv30->base, res, offset, NOUVEAU_BO_RD);
 
    util_format_unpack_rgba(ve->src_format, v, data, 1);
 
@@ -143,7 +146,7 @@ nv30_update_user_vbufs(struct nv30_context *nv30)
       if (!(nv30->vbo_user & (1 << b)))
          continue;
 
-      if (!nv30->vertex->strides[i]) {
+      if (!nv30->vertex->strides[i] || (nv30->vertex->instanced & (1 << i))) {
          nv30_emit_vtxattr(nv30, vb, ve, i);
          continue;
       }
@@ -217,7 +220,9 @@ nv30_vbo_validate(struct nv30_context *nv30)
       ve = &vertex->pipe[i];
       vb = &nv30->vtxbuf[ve->vertex_buffer_index];
 
-      if (likely(vertex->strides[ve->vertex_buffer_index]) || nv30->vbo_fifo)
+      /* instanced elements are constant attributes for each instance */
+      if (nv30->vbo_fifo ||
+          (likely(vertex->strides[ve->vertex_buffer_index]) && !(vertex->instanced & (1 << i))))
          PUSH_DATA (push, (vertex->strides[ve->vertex_buffer_index] << 8) | vertex->element[i].state);
       else
          PUSH_DATA (push, NV30_3D_VTXFMT_TYPE_V32_FLOAT);
@@ -238,7 +243,7 @@ nv30_vbo_validate(struct nv30_context *nv30)
 
       res = nv04_resource(vb->buffer.resource);
 
-      if (nv30->vbo_fifo || unlikely(ve->src_stride == 0)) {
+      if (nv30->vbo_fifo || unlikely(ve->src_stride == 0) || (vertex->instanced & (1 << i))) {
          if (!nv30->vbo_fifo)
             nv30_emit_vtxattr(nv30, vb, ve, i);
          continue;
@@ -308,6 +313,8 @@ nv30_vertex_state_create(struct pipe_context *pipe, unsigned num_elements,
             transkey.output_stride += (util_format_get_stride(fmt, 1) + 3) & ~3;
         }
         so->strides[vbi] = ve->src_stride;
+        if (ve->instance_divisor)
+            so->instanced |= 1 << i;
     }
 
     so->translate = translate_create(&transkey);
@@ -589,6 +596,12 @@ nv30_draw_vbo(struct pipe_context *pipe, const struct pipe_draw_info *info,
    if (nv30->vbo_push_hint != !!nv30->vbo_fifo)
       nv30->dirty |= NV30_NEW_ARRAYS;
 
+   /* instanced attributes start at the first instance of every draw */
+   if (nv30->vertex && nv30->vertex->instanced) {
+      nv30->instance = info->start_instance;
+      nv30->dirty |= NV30_NEW_ARRAYS;
+   }
+
    if (nv30->vbo_user && !(nv30->dirty & (NV30_NEW_VERTEX | NV30_NEW_ARRAYS)))
       nv30_update_user_vbufs(nv30);
 
@@ -619,13 +632,9 @@ nv30_draw_vbo(struct pipe_context *pipe, const struct pipe_draw_info *info,
       nv30->base.vbo_dirty = false;
    }
 
-   if (!info->index_size) {
-      nv30_draw_arrays(nv30,
-                       info->mode, draws[0].start, draws[0].count,
-                       info->instance_count);
-   } else {
-      bool shorten = info->index_bounds_valid && info->max_index <= 65535;
+   bool shorten = info->index_bounds_valid && info->max_index <= 65535;
 
+   if (info->index_size) {
       if (info->primitive_restart != nv30->state.prim_restart) {
          if (info->primitive_restart) {
             BEGIN_NV04(push, NV40_3D(PRIM_RESTART_ENABLE), 2);
@@ -647,10 +656,30 @@ nv30_draw_vbo(struct pipe_context *pipe, const struct pipe_draw_info *info,
          if (info->restart_index > 65535)
             shorten = false;
       }
+   }
 
-      nv30_draw_elements(nv30, shorten, info,
-                         info->mode, draws[0].start, draws[0].count,
-                         info->instance_count, draws[0].index_bias, info->index_size);
+   /* no instance id on NV40: one draw per instance, the instanced
+    * attributes re-emitted as constants
+    */
+   for (unsigned inst = 0; inst < info->instance_count; inst++) {
+      if (inst) {
+         nv30->instance = info->start_instance + inst;
+         for (i = 0; i < nv30->vertex->num_elements; i++) {
+            struct pipe_vertex_element *ve = &nv30->vertex->pipe[i];
+
+            if (nv30->vertex->instanced & (1 << i))
+               nv30_emit_vtxattr(nv30, &nv30->vtxbuf[ve->vertex_buffer_index], ve, i);
+         }
+      }
+
+      if (!info->index_size)
+         nv30_draw_arrays(nv30, info->mode, draws[0].start, draws[0].count, 1);
+      else
+         nv30_draw_elements(nv30, shorten, info, info->mode, draws[0].start, draws[0].count,
+                            1, draws[0].index_bias, info->index_size);
+
+      if (!nv30->vertex->instanced)
+         break;
    }
 
    nv30_state_release(nv30);

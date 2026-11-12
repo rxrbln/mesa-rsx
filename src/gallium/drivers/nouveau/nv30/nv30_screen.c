@@ -159,7 +159,8 @@ nv30_init_screen_caps(struct nv30_screen *screen)
    caps->max_texture_array_layers = 0;
    caps->shader_stencil_export = false;
    caps->vs_instanceid = false;
-   caps->vertex_element_instance_divisor = false; /* xxx = yes? */
+   /* a draw per instance (nv30_draw_vbo), no instance id */
+   caps->vertex_element_instance_divisor = true;
    caps->max_stream_output_buffers = 0;
    caps->stream_output_pause_resume = false;
    caps->stream_output_interleave_buffers = false;

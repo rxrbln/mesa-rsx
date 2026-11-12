@@ -51,6 +51,9 @@ struct push_context {
    bool primitive_restart;
    uint32_t prim;
    uint32_t restart_index;
+
+   unsigned start_instance;
+   unsigned instance_id;
 };
 
 static inline unsigned
@@ -100,7 +103,7 @@ emit_vertices_i08(struct push_context *ctx, unsigned start, unsigned count)
 
       BEGIN_NI04(ctx->push, NV30_3D(VERTEX_DATA), size);
 
-      ctx->translate->run_elts8(ctx->translate, elts, nr, 0, 0, ctx->push->cur);
+      ctx->translate->run_elts8(ctx->translate, elts, nr, ctx->start_instance, ctx->instance_id, ctx->push->cur);
 
       ctx->push->cur += size;
       count -= nr;
@@ -132,7 +135,7 @@ emit_vertices_i16(struct push_context *ctx, unsigned start, unsigned count)
 
       BEGIN_NI04(ctx->push, NV30_3D(VERTEX_DATA), size);
 
-      ctx->translate->run_elts16(ctx->translate, elts, nr, 0, 0, ctx->push->cur);
+      ctx->translate->run_elts16(ctx->translate, elts, nr, ctx->start_instance, ctx->instance_id, ctx->push->cur);
 
       ctx->push->cur += size;
       count -= nr;
@@ -164,7 +167,7 @@ emit_vertices_i32(struct push_context *ctx, unsigned start, unsigned count)
 
       BEGIN_NI04(ctx->push, NV30_3D(VERTEX_DATA), size);
 
-      ctx->translate->run_elts(ctx->translate, elts, nr, 0, 0, ctx->push->cur);
+      ctx->translate->run_elts(ctx->translate, elts, nr, ctx->start_instance, ctx->instance_id, ctx->push->cur);
 
       ctx->push->cur += size;
       count -= nr;
@@ -188,7 +191,7 @@ emit_vertices_seq(struct push_context *ctx, unsigned start, unsigned count)
 
       BEGIN_NI04(ctx->push, NV30_3D(VERTEX_DATA), size);
 
-      ctx->translate->run(ctx->translate, start, push, 0, 0, ctx->push->cur);
+      ctx->translate->run(ctx->translate, start, push, ctx->start_instance, ctx->instance_id, ctx->push->cur);
       ctx->push->cur += size;
       count -= push;
       start += push;
@@ -257,27 +260,31 @@ nv30_push_vbo(struct nv30_context *nv30, const struct pipe_draw_info *info,
    ctx.prim = nv30_prim_gl(info->mode);
 
    PUSH_RESET(ctx.push, BUFCTX_IDXBUF);
-   BEGIN_NV04(ctx.push, NV30_3D(VERTEX_BEGIN_END), 1);
-   PUSH_DATA (ctx.push, ctx.prim);
-   switch (index_size) {
-   case 0:
-      emit_vertices_seq(&ctx, draw->start, draw->count);
-      break;
-   case 1:
-      emit_vertices_i08(&ctx, draw->start, draw->count);
-      break;
-   case 2:
-      emit_vertices_i16(&ctx, draw->start, draw->count);
-      break;
-   case 4:
-      emit_vertices_i32(&ctx, draw->start, draw->count);
-      break;
-   default:
-      assert(0);
-      break;
+   ctx.start_instance = info->start_instance;
+   /* one primitive per instance, translate fetches the instanced elements */
+   for (ctx.instance_id = 0; ctx.instance_id < info->instance_count; ctx.instance_id++) {
+      BEGIN_NV04(ctx.push, NV30_3D(VERTEX_BEGIN_END), 1);
+      PUSH_DATA (ctx.push, ctx.prim);
+      switch (index_size) {
+      case 0:
+         emit_vertices_seq(&ctx, draw->start, draw->count);
+         break;
+      case 1:
+         emit_vertices_i08(&ctx, draw->start, draw->count);
+         break;
+      case 2:
+         emit_vertices_i16(&ctx, draw->start, draw->count);
+         break;
+      case 4:
+         emit_vertices_i32(&ctx, draw->start, draw->count);
+         break;
+      default:
+         assert(0);
+         break;
+      }
+      BEGIN_NV04(ctx.push, NV30_3D(VERTEX_BEGIN_END), 1);
+      PUSH_DATA (ctx.push, NV30_3D_VERTEX_BEGIN_END_STOP);
    }
-   BEGIN_NV04(ctx.push, NV30_3D(VERTEX_BEGIN_END), 1);
-   PUSH_DATA (ctx.push, NV30_3D_VERTEX_BEGIN_END_STOP);
 
    if (info->index_size && !info->has_user_indices)
       nouveau_resource_unmap(nv04_resource(info->index.resource));

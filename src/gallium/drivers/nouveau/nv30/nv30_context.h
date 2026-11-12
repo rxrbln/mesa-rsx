@@ -116,6 +116,7 @@ struct nv30_context {
    uint32_t vbo_fifo;
    uint32_t vbo_user;
    unsigned vbo_min_index;
+   unsigned instance;	/* of the draw, for instanced elements */
    unsigned vbo_max_index;
    bool vbo_push_hint;
 
