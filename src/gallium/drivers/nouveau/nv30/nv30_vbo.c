@@ -192,11 +192,12 @@ nv30_vbo_validate(struct nv30_context *nv30)
    if (!nv30->vertex || nv30->draw_flags)
       return;
 
-#if UTIL_ARCH_BIG_ENDIAN
-   if (1) { /* Figure out where the buffers are getting messed up */
-#else
-   if (unlikely(vertex->need_conversion)) {
-#endif
+   /* Big-endian NV40 hosts byte swap vertex fetches per 32 bit word and break
+    * smaller attributes, so their vertices go through the FIFO; the PS3 RSX
+    * reads big-endian arrays natively.
+    */
+   if (unlikely(vertex->need_conversion) ||
+       (UTIL_ARCH_BIG_ENDIAN && !nv30->screen->base.drm->rsx)) {
       nv30->vbo_fifo = ~0;
       nv30->vbo_user = 0;
    } else {
