@@ -93,6 +93,8 @@ struct nv30_vertprog {
    struct util_dynarray const_relocs;
    struct nv30_vertprog_data *consts;
    unsigned nr_consts;
+   /* constant holding the instance id, set for each draw, -1 if unused */
+   int instance_id;
 
    struct nouveau_heap *exec;
    struct nouveau_heap *data;

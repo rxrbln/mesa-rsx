@@ -158,7 +158,8 @@ nv30_init_screen_caps(struct nv30_screen *screen)
    caps->indep_blend_func = false;
    caps->max_texture_array_layers = 0;
    caps->shader_stencil_export = false;
-   caps->vs_instanceid = false;
+   /* a vertex program constant set per instance (nv30_vertprog_set_instance) */
+   caps->vs_instanceid = true;
    /* a draw per instance (nv30_draw_vbo), no instance id */
    caps->vertex_element_instance_divisor = true;
    caps->max_stream_output_buffers = 0;

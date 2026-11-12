@@ -36,6 +36,23 @@
 #include "nv30/nv30_format.h"
 #include "nv30/nv30_winsys.h"
 
+/* gl_InstanceID of the following draw: the vertex program constant for it */
+void
+nv30_vertprog_set_instance(struct nv30_context *nv30, unsigned instance)
+{
+   struct nv30_vertprog *vp = nv30->vertprog.program;
+   struct nouveau_pushbuf *push = nv30->base.pushbuf;
+
+   if (!vp || vp->instance_id < 0 || !vp->data)
+      return;
+   BEGIN_NV04(push, NV30_3D(VP_UPLOAD_CONST_ID), 5);
+   PUSH_DATA (push, vp->data->start + vp->instance_id);
+   PUSH_DATAf(push, instance);
+   PUSH_DATAf(push, instance);
+   PUSH_DATAf(push, instance);
+   PUSH_DATAf(push, instance);
+}
+
 /* a constant attribute: stride 0, or an instanced one at nv30->instance */
 static void
 nv30_emit_vtxattr(struct nv30_context *nv30, struct pipe_vertex_buffer *vb,
@@ -659,9 +676,13 @@ nv30_draw_vbo(struct pipe_context *pipe, const struct pipe_draw_info *info,
    }
 
    /* no instance id on NV40: one draw per instance, the instanced
-    * attributes re-emitted as constants
+    * attributes re-emitted as constants, gl_InstanceID a vertex program constant
     */
+   const bool per_instance = nv30->vertex->instanced ||
+                             (nv30->vertprog.program && nv30->vertprog.program->instance_id >= 0);
+
    for (unsigned inst = 0; inst < info->instance_count; inst++) {
+      nv30_vertprog_set_instance(nv30, inst);
       if (inst) {
          nv30->instance = info->start_instance + inst;
          for (i = 0; i < nv30->vertex->num_elements; i++) {
@@ -678,7 +699,7 @@ nv30_draw_vbo(struct pipe_context *pipe, const struct pipe_draw_info *info,
          nv30_draw_elements(nv30, shorten, info, info->mode, draws[0].start, draws[0].count,
                             1, draws[0].index_bias, info->index_size);
 
-      if (!nv30->vertex->instanced)
+      if (!per_instance)
          break;
    }
 

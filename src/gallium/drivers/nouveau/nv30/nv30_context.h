@@ -168,6 +168,9 @@ enum nv30_rt_remap
 nv30_rt_remap(struct nv30_context *nv30);
 
 void
+nv30_vertprog_set_instance(struct nv30_context *nv30, unsigned instance);
+
+void
 nv30_texture_init(struct pipe_context *pipe);
 
 void

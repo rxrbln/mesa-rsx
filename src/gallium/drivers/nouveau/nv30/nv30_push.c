@@ -263,6 +263,7 @@ nv30_push_vbo(struct nv30_context *nv30, const struct pipe_draw_info *info,
    ctx.start_instance = info->start_instance;
    /* one primitive per instance, translate fetches the instanced elements */
    for (ctx.instance_id = 0; ctx.instance_id < info->instance_count; ctx.instance_id++) {
+      nv30_vertprog_set_instance(nv30, ctx.instance_id);
       BEGIN_NV04(ctx.push, NV30_3D(VERTEX_BEGIN_END), 1);
       PUSH_DATA (ctx.push, ctx.prim);
       switch (index_size) {

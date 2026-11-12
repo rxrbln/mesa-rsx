@@ -61,6 +61,10 @@ struct nvfx_vpc {
    struct nvfx_reg *imm;
    unsigned nr_imm;
 
+   /* no instance id input: a constant the driver sets per instance */
+   int sv_instance;
+   struct nvfx_reg r_instance;
+
    int hpos_idx;
    int cvtx_idx;
 
@@ -391,6 +395,12 @@ tgsi_src(struct nvfx_vpc *vpc, const struct tgsi_full_src_register *fsrc) {
    case TGSI_FILE_TEMPORARY:
       src.reg = vpc->r_temp[fsrc->Register.Index];
       break;
+   case TGSI_FILE_SYSTEM_VALUE:
+      if (fsrc->Register.Index == vpc->sv_instance) {
+         src.reg = vpc->r_instance;
+         break;
+      }
+      FALLTHROUGH;
    default:
       NOUVEAU_ERR("bad src file\n");
       src.reg.index = 0;
@@ -526,6 +536,17 @@ nvfx_vertprog_parse_instruction(struct nvfx_vpc *vpc,
                          tgsi_src(vpc, fsrc), none, none));
          }
          break;
+      case TGSI_FILE_SYSTEM_VALUE:
+         /* the instance id is a constant, an instruction reads one constant */
+         if (ci == -1 && ii == -1) {
+            ci = -2;
+            src[i] = tgsi_src(vpc, fsrc);
+         } else {
+            src[i] = nvfx_src(temp(vpc));
+            nvfx_vp_emit(vpc, arith(0, VEC, MOV, src[i].reg, NVFX_VP_MASK_ALL,
+                         tgsi_src(vpc, fsrc), none, none));
+         }
+         break;
       case TGSI_FILE_TEMPORARY:
          /* handled above */
          break;
@@ -639,6 +660,15 @@ nvfx_vertprog_parse_instruction(struct nvfx_vpc *vpc,
       nvfx_vp_emit(vpc, arith(sat, VEC, MIN, dst, mask, src[0], src[1], none));
       break;
    case TGSI_OPCODE_MOV:
+      nvfx_vp_emit(vpc, arith(sat, VEC, MOV, dst, mask, src[0], none, none));
+      break;
+   case TGSI_OPCODE_U2F:
+   case TGSI_OPCODE_I2F:
+      /* no integers: only the instance id, its constant holds the float value */
+      if (finst->Src[0].Register.File != TGSI_FILE_SYSTEM_VALUE) {
+         NOUVEAU_ERR("integer conversion of a non system value\n");
+         return false;
+      }
       nvfx_vp_emit(vpc, arith(sat, VEC, MOV, dst, mask, src[0], none, none));
       break;
    case TGSI_OPCODE_MUL:
@@ -976,6 +1006,13 @@ nvfx_vertprog_prepare(struct nvfx_vpc *vpc)
             if (!nvfx_vertprog_parse_decl_output(vpc, fdec))
                return false;
             break;
+         case TGSI_FILE_SYSTEM_VALUE:
+            if (fdec->Semantic.Name != TGSI_SEMANTIC_INSTANCEID) {
+               NOUVEAU_ERR("unsupported system value %d\n", fdec->Semantic.Name);
+               return false;
+            }
+            vpc->sv_instance = fdec->Range.First;
+            break;
          default:
             break;
          }
@@ -1010,6 +1047,11 @@ nvfx_vertprog_prepare(struct nvfx_vpc *vpc)
          vpc->r_const[i] = constant(vpc, i, 0, 0, 0, 0);
    }
 
+   if (vpc->sv_instance >= 0) {
+      vpc->r_instance = constant(vpc, -1, 0, 0, 0, 0);
+      vpc->vp->instance_id = vpc->r_instance.index;
+   }
+
    vpc->r_temps_discard = 0;
    return true;
 }
@@ -1028,6 +1070,7 @@ _nvfx_vertprog_translate(uint16_t oclass, struct nv30_vertprog *vp, struct util_
    vp->translated = false;
    vp->nr_insns = 0;
    vp->nr_consts = 0;
+   vp->instance_id = -1;
 
    vpc = CALLOC_STRUCT(nvfx_vpc);
    if (!vpc)
@@ -1037,6 +1080,7 @@ _nvfx_vertprog_translate(uint16_t oclass, struct nv30_vertprog *vp, struct util_
    vpc->pipe = vp->pipe;
    vpc->info = &vp->info;
    vpc->cvtx_idx = -1;
+   vpc->sv_instance = -1;
 
    if (!nvfx_vertprog_prepare(vpc)) {
       FREE(vpc);
