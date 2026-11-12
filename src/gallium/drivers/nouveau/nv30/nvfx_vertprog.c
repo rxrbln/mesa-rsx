@@ -476,7 +476,7 @@ nvfx_vertprog_parse_instruction(struct nvfx_vpc *vpc,
    bool sat = false;
    int mask;
    int ai = -1, ci = -1, ii = -1;
-   int i;
+   int i, tex_unit = -1;
    unsigned sub_depth = 0;
 
    for (i = 0; i < finst->Instruction.NumSrcRegs; i++) {
@@ -528,6 +528,11 @@ nvfx_vertprog_parse_instruction(struct nvfx_vpc *vpc,
          break;
       case TGSI_FILE_TEMPORARY:
          /* handled above */
+         break;
+      case TGSI_FILE_SAMPLER:
+         /* vertex texture unit of TEX/TXL, encoded in the instruction */
+         tex_unit = fsrc->Register.Index;
+         src[i] = none;
          break;
       default:
          NOUVEAU_ERR("bad src file\n");
@@ -673,6 +678,26 @@ nvfx_vertprog_parse_instruction(struct nvfx_vpc *vpc,
       break;
    case TGSI_OPCODE_SSG:
       nvfx_vp_emit(vpc, arith(sat, VEC, SSG, dst, mask, src[0], none, none));
+      break;
+   case TGSI_OPCODE_TEX:
+   case TGSI_OPCODE_TXL:
+      /* NV40 vertex texture fetch: TXL with the lod in w, the unit in the
+       * src1 temp index field; TEX has no derivatives here, so lod 0
+       */
+      if (!vpc->is_nv4x || tex_unit < 0 || tex_unit > 3) {
+         NOUVEAU_ERR("vertex texture fetch not supported\n");
+         return false;
+      }
+      if (finst->Instruction.Opcode == TGSI_OPCODE_TEX) {
+         tmp = nvfx_src(temp(vpc));
+         nvfx_vp_emit(vpc, arith(0, VEC, MOV, tmp.reg, NVFX_VP_MASK_ALL, src[0], none, none));
+         nvfx_vp_emit(vpc, arith(0, VEC, ADD, tmp.reg, NVFX_VP_MASK_W, src[0], none, neg(src[0])));
+         src[0] = tmp;
+      }
+      insn = nvfx_insn(sat, (NVFX_VP_INST_SLOT_VEC << 7) | NV40_VP_INST_VEC_OP_TXL, -1,
+                       dst, mask, src[0], none, none);
+      nvfx_vp_emit(vpc, insn);
+      vpc->vpi->data[2] |= tex_unit << (NV40_VP_INST_SRC1_SHIFT + NV40_VP_SRC_TEMP_SRC_SHIFT);
       break;
    case TGSI_OPCODE_TRUNC:
       tmp = nvfx_src(temp(vpc));

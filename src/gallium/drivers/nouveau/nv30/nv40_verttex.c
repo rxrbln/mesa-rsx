@@ -24,21 +24,59 @@
  */
 
 #include "util/u_inlines.h"
+#include "nv30/nv30-40_3d.xml.h"
 #include "nv30/nv30_context.h"
+#include "nv30/nv30_format.h"
+#include "nv30/nv30_resource.h"
 #include "nv30/nv30_winsys.h"
+
+/* vertex texture unit registers from VTXTEX_OFFSET: offset, format,
+ * address, control0, control3 (pitch), filter, image rect, border color;
+ * like the fragment units without the swizzle register
+ */
 
 void
 nv40_verttex_validate(struct nv30_context *nv30)
 {
+   struct pipe_screen *pscreen = &nv30->screen->base.base;
    struct nouveau_pushbuf *push = nv30->base.pushbuf;
    unsigned dirty = nv30->vertprog.dirty_samplers;
 
    while (dirty) {
       unsigned unit = ffs(dirty) - 1;
-      struct nv30_sampler_view *sv = (void *)nv30->fragprog.textures[unit];
-      struct nv30_sampler_state *ss = nv30->fragprog.samplers[unit];
+      struct nv30_sampler_view *sv = (void *)nv30->vertprog.textures[unit];
+      struct nv30_sampler_state *ss = nv30->vertprog.samplers[unit];
+
+      PUSH_RESET(push, BUFCTX_VERTTEX(unit));
 
       if (ss && sv) {
+         const struct nv30_texfmt *fmt = nv30_texfmt(pscreen, sv->pipe.format);
+         struct nv30_miptree *mt = nv30_miptree(sv->pipe.texture);
+         unsigned min_lod, max_lod;
+         u32 format = sv->fmt | ss->fmt | fmt->nv40;
+         u32 enable = ss->en;
+
+         if (ss->pipe.min_mip_filter == PIPE_TEX_MIPFILTER_NONE) {
+            max_lod = sv->base_lod;
+            min_lod = sv->base_lod;
+         } else {
+            max_lod = MIN2(ss->max_lod + sv->base_lod, sv->high_lod);
+            min_lod = MIN2(ss->min_lod + sv->base_lod, max_lod);
+         }
+         enable |= (min_lod << 19) | (max_lod << 7) | NV40_3D_TEX_ENABLE_ENABLE;
+
+         BEGIN_NV04(push, NV40_3D(VTXTEX_OFFSET(unit)), 8);
+         PUSH_MTHDl(push, NV40_3D(VTXTEX_OFFSET(unit)), BUFCTX_VERTTEX(unit),
+                          mt->base.bo, 0, NOUVEAU_BO_VRAM | NOUVEAU_BO_RD);
+         PUSH_MTHDs(push, NV40_3D(VTXTEX_FORMAT(unit)), BUFCTX_VERTTEX(unit),
+                          mt->base.bo, format, NOUVEAU_BO_VRAM | NOUVEAU_BO_RD,
+                          NV30_3D_TEX_FORMAT_DMA0, NV30_3D_TEX_FORMAT_DMA1);
+         PUSH_DATA (push, sv->wrap | (ss->wrap & sv->wrap_mask));
+         PUSH_DATA (push, enable);
+         PUSH_DATA (push, sv->npot_size1);
+         PUSH_DATA (push, sv->filt | (ss->filt & sv->filt_mask));
+         PUSH_DATA (push, sv->npot_size0);
+         PUSH_DATA (push, ss->bcol);
       } else {
          BEGIN_NV04(push, NV40_3D(VTXTEX_ENABLE(unit)), 1);
          PUSH_DATA (push, 0);
