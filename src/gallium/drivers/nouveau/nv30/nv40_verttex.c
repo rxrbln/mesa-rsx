@@ -49,7 +49,7 @@ nv40_verttex_validate(struct nv30_context *nv30)
 
       PUSH_RESET(push, BUFCTX_VERTTEX(unit));
 
-      if (ss && sv) {
+      if (ss && sv && sv->pipe.format != PIPE_FORMAT_NONE) {
          const struct nv30_texfmt *fmt = nv30_texfmt(pscreen, sv->pipe.format);
          struct nv30_miptree *mt = nv30_miptree(sv->pipe.texture);
          unsigned min_lod, max_lod;

@@ -46,7 +46,8 @@ nv30_fragtex_validate(struct nv30_context *nv30)
 
       PUSH_RESET(push, BUFCTX_FRAGTEX(unit));
 
-      if (ss && sv) {
+      /* a view without a format (texture of an unsupported format) samples nothing */
+      if (ss && sv && sv->pipe.format != PIPE_FORMAT_NONE) {
          const struct nv30_texfmt *fmt = nv30_texfmt(pscreen, sv->pipe.format);
          struct pipe_resource *pt = sv->pipe.texture;
          struct nv30_miptree *mt = nv30_miptree(pt);
