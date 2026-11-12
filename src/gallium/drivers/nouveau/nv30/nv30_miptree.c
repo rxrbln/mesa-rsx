@@ -498,6 +498,9 @@ nv30_miptree_create(struct pipe_screen *pscreen,
          lvl->pitch = nbx * blocksz;
 
       lvl->zslice_size = lvl->pitch * nby;
+      /* RSX tiles are 256 bytes by 64 lines, rendering touches whole tiles */
+      if (tile_pitch)
+         lvl->zslice_size = lvl->pitch * align(nby, 64);
       size += lvl->zslice_size * d;
 
       w = u_minify(w, 1);
