@@ -167,11 +167,14 @@ nv30_clear_render_target(struct pipe_context *pipe, struct pipe_surface *ps,
                          bool render_condition_enabled)
 {
    struct nv30_context *nv30 = nv30_context(pipe);
-   struct nv30_surface *sf = nv30_surface(ps);
+   /* callers pass plain surfaces (util_clear_texture), derive the hardware view */
+   struct nv30_surface sfs = { 0 }, *sf = &sfs;
    struct nv30_miptree *mt = nv30_miptree(ps->texture);
    struct nouveau_pushbuf *push = nv30->base.pushbuf;
    struct nouveau_object *eng3d = nv30->screen->eng3d;
    uint32_t rt_format;
+
+   nv30_surface_init(sf, ps->texture, ps);
 
    rt_format = nv30_format(pipe->screen, ps->format)->hw;
    if (util_format_get_blocksize(ps->format) == 4)
@@ -225,11 +228,14 @@ nv30_clear_depth_stencil(struct pipe_context *pipe, struct pipe_surface *ps,
                          bool render_condition_enabled)
 {
    struct nv30_context *nv30 = nv30_context(pipe);
-   struct nv30_surface *sf = nv30_surface(ps);
+   /* callers pass plain surfaces (util_clear_texture), derive the hardware view */
+   struct nv30_surface sfs = { 0 }, *sf = &sfs;
    struct nv30_miptree *mt = nv30_miptree(ps->texture);
    struct nouveau_pushbuf *push = nv30->base.pushbuf;
    struct nouveau_object *eng3d = nv30->screen->eng3d;
    uint32_t rt_format, mode = 0;
+
+   nv30_surface_init(sf, ps->texture, ps);
 
    rt_format = nv30_format(pipe->screen, ps->format)->hw;
    if (util_format_get_blocksize(ps->format) == 4)

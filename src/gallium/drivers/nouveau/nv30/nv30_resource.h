@@ -15,6 +15,10 @@ struct nv30_surface {
    uint16_t depth;
 };
 
+void
+nv30_surface_init(struct nv30_surface *ns, struct pipe_resource *pt,
+                  const struct pipe_surface *tmpl);
+
 static inline struct nv30_surface *
 nv30_surface(struct pipe_surface *ps)
 {
