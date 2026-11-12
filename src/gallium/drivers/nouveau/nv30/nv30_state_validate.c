@@ -307,8 +307,27 @@ nv30_validate_zsa(struct nv30_context *nv30)
 {
    struct nouveau_pushbuf *push = nv30->base.pushbuf;
 
-   PUSH_SPACE(push, nv30->zsa->size);
-   PUSH_DATAp(push, nv30->zsa->data, nv30->zsa->size);
+   /* also runs for framebuffer changes, possibly before a ZSA state is bound */
+   if (nv30->zsa) {
+      PUSH_SPACE(push, nv30->zsa->size + 6);
+      PUSH_DATAp(push, nv30->zsa->data, nv30->zsa->size);
+   } else {
+      PUSH_SPACE(push, 6);
+   }
+
+   /* Without a zeta buffer the zeta surface aliases the color buffer (or a
+    * dropped mismatched zsbuf): depth and stencil must neither test nor write,
+    * which is also what GL defines for a framebuffer without them.
+    */
+   if (!nv30->framebuffer.zsbuf.texture) {
+      BEGIN_NV04(push, NV30_3D(DEPTH_WRITE_ENABLE), 2);
+      PUSH_DATA (push, 0);
+      PUSH_DATA (push, 0);
+      BEGIN_NV04(push, NV30_3D(STENCIL_ENABLE(0)), 1);
+      PUSH_DATA (push, 0);
+      BEGIN_NV04(push, NV30_3D(STENCIL_ENABLE(1)), 1);
+      PUSH_DATA (push, 0);
+   }
 }
 
 static void
@@ -385,7 +404,7 @@ struct state_validate {
 static struct state_validate hwtnl_validate_list[] = {
     { nv30_validate_fb,            NV30_NEW_FRAMEBUFFER },
     { nv30_validate_blend,         NV30_NEW_BLEND },
-    { nv30_validate_zsa,           NV30_NEW_ZSA },
+    { nv30_validate_zsa,           NV30_NEW_ZSA | NV30_NEW_FRAMEBUFFER },
     { nv30_validate_rasterizer,    NV30_NEW_RASTERIZER },
     { nv30_validate_multisample,   NV30_NEW_SAMPLE_MASK | NV30_NEW_BLEND |
                                    NV30_NEW_RASTERIZER },
@@ -418,7 +437,7 @@ static struct state_validate hwtnl_validate_list[] = {
 static struct state_validate swtnl_validate_list[] = {
     { nv30_validate_fb,            NV30_NEW_FRAMEBUFFER },
     { nv30_validate_blend,         NV30_NEW_BLEND },
-    { nv30_validate_zsa,           NV30_NEW_ZSA },
+    { nv30_validate_zsa,           NV30_NEW_ZSA | NV30_NEW_FRAMEBUFFER },
     { nv30_validate_rasterizer,    NV30_NEW_RASTERIZER },
     { nv30_validate_multisample,   NV30_NEW_SAMPLE_MASK | NV30_NEW_BLEND |
                                    NV30_NEW_RASTERIZER },
