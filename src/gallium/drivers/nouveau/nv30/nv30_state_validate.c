@@ -514,6 +514,24 @@ nv30_state_context_switch(struct nv30_context *nv30)
    nv30->screen->cur_ctx = nv30;
 }
 
+/* the hardware state may be another client's: all comparisons against it must fail */
+static void
+nv30_state_unknown(struct nv30_context *nv30)
+{
+   bool nv40 = nv30->screen->eng3d->oclass >= NV40_3D_CLASS;
+
+   nv30->state.num_vtxelts = NV30_3D_VTXFMT__LEN;
+   nv30->state.index_bias = INT_MIN;
+   nv30->state.prim_restart = -1;
+   nv30->state.fragprog = NULL;
+   nv30->state.zcull_en = -1;
+   nv30->state.zcull_mt = NULL;
+   /* all hardware texture units: 16 fragment and 4 vertex ones on NV40 */
+   nv30->fragprog.dirty_samplers = BITFIELD_MASK(nv40 ? 16 : 8);
+   if (nv40)
+      nv30->vertprog.dirty_samplers = BITFIELD_MASK(4);
+}
+
 bool
 nv30_state_validate(struct nv30_context *nv30, uint32_t mask, bool hwtnl)
 {
@@ -532,6 +550,7 @@ nv30_state_validate(struct nv30_context *nv30, uint32_t mask, bool hwtnl)
          nv30->screen->vp_gen++;
          nv30->screen->cur_ctx = NULL;
          nv30_screen_emit_init(nv30->screen, push);
+         nv30_state_unknown(nv30);
       }
    }
 

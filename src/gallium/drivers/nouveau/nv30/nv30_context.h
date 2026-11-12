@@ -53,9 +53,9 @@ struct nv30_context {
       unsigned scissor_off;
       unsigned num_vtxelts;
       int index_bias;
-      bool prim_restart;
+      int prim_restart;	/* -1: unknown */
       struct nv30_fragprog *fragprog;
-      bool zcull_en;
+      int zcull_en;	/* -1: unknown */
       struct nv30_miptree *zcull_mt;
    } state;
 

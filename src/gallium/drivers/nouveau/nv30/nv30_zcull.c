@@ -117,7 +117,7 @@ nv30_zcull_validate(struct nv30_context *nv30)
 
    if (!PUSH_SPACE(push, 4))
       return;
-   if (enable && (!nv30->state.zcull_en || nv30->state.zcull_mt != mt || mt->zcull_stale)) {
+   if (enable && (nv30->state.zcull_en != 1 || nv30->state.zcull_mt != mt || mt->zcull_stale)) {
       BEGIN_NV04(push, SUBC_3D(NV40_3D_INVALIDATE_ZCULL), 1);
       PUSH_DATA (push, 0);
       mt->zcull_stale = false;
