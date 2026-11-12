@@ -33,12 +33,31 @@
 #include "nv30/nv30_winsys.h"
 #include "nv30/nv30_format.h"
 
+/* clear value in the A8R8G8B8 layout of CLEAR_COLOR_VALUE */
 static inline uint32_t
 pack_rgba(enum pipe_format format, const float *rgba)
 {
    union util_color uc;
+
+   switch (format) {
+   /* B8 clears from blue, G8B8 from green and blue (nv30_rt_remap) */
+   case PIPE_FORMAT_R8_UNORM:
+      return float_to_ubyte(rgba[0]);
+   case PIPE_FORMAT_R8G8_UNORM:
+      return float_to_ubyte(rgba[0]) << 8 | float_to_ubyte(rgba[1]);
+   default:
+      break;
+   }
    util_pack_color(rgba, format, &uc);
-   return uc.ui[0];
+   /* the union member of the format size, not its first bytes on big-endian */
+   switch (util_format_get_blocksize(format)) {
+   case 1:
+      return uc.ub;
+   case 2:
+      return uc.us;
+   default:
+      return uc.ui[0];
+   }
 }
 
 static inline uint32_t

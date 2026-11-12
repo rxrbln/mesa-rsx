@@ -28,6 +28,7 @@
 #include "nv30/nv30_format.h"
 
 #define NV30_3D_RT_FORMAT_COLOR_X1R5G5B5 2
+#define NV30_3D_RT_FORMAT_COLOR_G8B8 0xa
 
 #define NV30_3D_TEX_FORMAT_FORMAT_A16L16 NV30_3D_TEX_FORMAT_FORMAT_HILO16
 #define NV30_3D_TEX_FORMAT_FORMAT_A16L16_RECT NV30_3D_TEX_FORMAT_FORMAT_HILO16_RECT
@@ -148,6 +149,8 @@ nv30_format_table[PIPE_FORMAT_COUNT] = {
    R_(R16G16B16A16_FLOAT, A16B16G16R16_FLOAT),
    R_(R32G32B32A32_FLOAT, A32B32G32R32_FLOAT),
    R_(R32_FLOAT         , R32_FLOAT         ),
+   R_(R8_UNORM          , B8                ),
+   R_(R8G8_UNORM        , G8B8              ),
 };
 
 #define _(a,b,c) [PIPE_FORMAT_##a] = {                                         \

@@ -64,6 +64,55 @@ nv30_fragprog_upload(struct nv30_context *nv30)
       nouveau_buffer_migrate(nv, nv04_resource(fp->buffer), NOUVEAU_BO_VRAM);
 }
 
+/* store the current code as its variant, load the one of @remap */
+static void
+nv30_fragprog_select_variant(struct nv30_fragprog *fp, unsigned remap)
+{
+   struct nv30_fragprog_code *cur = &fp->variant[fp->rt_remap];
+   const struct nv30_fragprog_code *want = &fp->variant[remap];
+
+   *cur = (struct nv30_fragprog_code){
+      fp->translated, fp->insn, fp->insn_len, { 0 }, fp->consts, fp->nr_consts,
+      fp->buffer, fp->vp_or, fp->fp_control, fp->point_sprite_control,
+      fp->coord_conventions, fp->texcoords, fp->rt_enable,
+   };
+   memcpy(cur->texcoord, fp->texcoord, sizeof(cur->texcoord));
+
+   fp->translated = want->translated;
+   fp->insn = want->insn;
+   fp->insn_len = want->insn_len;
+   memcpy(fp->texcoord, want->texcoord, sizeof(fp->texcoord));
+   fp->consts = want->consts;
+   fp->nr_consts = want->nr_consts;
+   fp->buffer = want->buffer;
+   fp->vp_or = want->vp_or;
+   fp->fp_control = want->fp_control;
+   fp->point_sprite_control = want->point_sprite_control;
+   fp->coord_conventions = want->coord_conventions;
+   fp->texcoords = want->texcoords;
+   fp->rt_enable = want->rt_enable;
+   memset(&fp->variant[remap], 0, sizeof(fp->variant[remap]));
+   fp->rt_remap = remap;
+}
+
+/* B8 and G8B8 surfaces (R8, R8G8) store the shader's blue (and green) */
+enum nv30_rt_remap
+nv30_rt_remap(struct nv30_context *nv30)
+{
+   const struct pipe_framebuffer_state *fb = &nv30->framebuffer;
+
+   if (!fb->nr_cbufs || !fb->cbufs[0].texture)
+      return NV30_RT_REMAP_NONE;
+   switch (fb->cbufs[0].format) {
+   case PIPE_FORMAT_R8_UNORM:
+      return NV30_RT_REMAP_B8;
+   case PIPE_FORMAT_R8G8_UNORM:
+      return NV30_RT_REMAP_G8B8;
+   default:
+      return NV30_RT_REMAP_NONE;
+   }
+}
+
 void
 nv30_fragprog_validate(struct nv30_context *nv30)
 {
@@ -72,6 +121,15 @@ nv30_fragprog_validate(struct nv30_context *nv30)
    struct nv30_fragprog *fp = nv30->fragprog.program;
    bool upload = false;
    int i;
+
+   /* also runs for framebuffer changes, possibly before a program is bound */
+   if (!fp)
+      return;
+
+   if (fp->rt_remap != nv30_rt_remap(nv30)) {
+      nv30_fragprog_select_variant(fp, nv30_rt_remap(nv30));
+      nv30->state.fragprog = NULL;
+   }
 
    if (!fp->translated) {
       _nvfx_fragprog_translate(eng3d->oclass, fp, &nv30->base.debug);
@@ -167,6 +225,11 @@ nv30_fp_state_delete(struct pipe_context *pipe, void *hwcso)
    struct nv30_fragprog *fp = hwcso;
 
    pipe_resource_reference(&fp->buffer, NULL);
+   for (unsigned i = 0; i < ARRAY_SIZE(fp->variant); i++) {
+      pipe_resource_reference(&fp->variant[i].buffer, NULL);
+      FREE(fp->variant[i].insn);
+      FREE(fp->variant[i].consts);
+   }
 
    if (fp->draw)
       draw_delete_fragment_shader(nv30_context(pipe)->draw, fp->draw);

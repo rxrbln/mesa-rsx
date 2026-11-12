@@ -204,15 +204,19 @@ nv30_bind_sampler_states(struct pipe_context *pipe,
    }
 }
 
+/* swz[].src is the control (zero, one, component), .cmp the A-R-G-B
+ * component index; @swap_la: the RSX reads A8L8 texels as big-endian 16 bit
+ * words, the array formats mapped to it have their bytes the other way round
+ */
 static inline uint32_t
-swizzle(const struct nv30_texfmt *fmt, unsigned cmp, unsigned swz)
+swizzle(const struct nv30_texfmt *fmt, unsigned cmp, unsigned swz, bool swap_la)
 {
    uint32_t data = fmt->swz[swz].src << 8;
-   if (swz <= PIPE_SWIZZLE_W)
-      data |= fmt->swz[swz].cmp;
-   else
-      data |= fmt->swz[cmp].cmp;
-   return data;
+   uint32_t index = swz <= PIPE_SWIZZLE_W ? fmt->swz[swz].cmp : fmt->swz[cmp].cmp;
+
+   if (swap_la && (index == 0 || index == 3))
+      index = 3 - index;
+   return data | index;
 }
 
 static struct pipe_sampler_view *
@@ -223,6 +227,7 @@ nv30_sampler_view_create(struct pipe_context *pipe, struct pipe_resource *pt,
    struct nouveau_object *eng3d = nv30_context(pipe)->screen->eng3d;
    struct nv30_miptree *mt = nv30_miptree(pt);
    struct nv30_sampler_view *so;
+   bool swap_la;
 
    so = MALLOC_STRUCT(nv30_sampler_view);
    if (!so)
@@ -257,10 +262,12 @@ nv30_sampler_view_create(struct pipe_context *pipe, struct pipe_resource *pt,
    so->filt = fmt->filter;
    so->wrap = fmt->wrap;
    so->swz  = fmt->swizzle;
-   so->swz |= swizzle(fmt, 3, tmpl->swizzle_a);
-   so->swz |= swizzle(fmt, 0, tmpl->swizzle_r) << 2;
-   so->swz |= swizzle(fmt, 1, tmpl->swizzle_g) << 4;
-   so->swz |= swizzle(fmt, 2, tmpl->swizzle_b) << 6;
+   swap_la = nv30_context(pipe)->screen->base.drm->rsx &&
+             fmt->nv40 == NV40_3D_TEX_FORMAT_FORMAT_A8L8;
+   so->swz |= swizzle(fmt, 3, tmpl->swizzle_a, swap_la);
+   so->swz |= swizzle(fmt, 0, tmpl->swizzle_r, swap_la) << 2;
+   so->swz |= swizzle(fmt, 1, tmpl->swizzle_g, swap_la) << 4;
+   so->swz |= swizzle(fmt, 2, tmpl->swizzle_b, swap_la) << 6;
 
    /* apparently, we need to ignore the t coordinate for 1D textures to
     * fix piglit tex1d-2dborder

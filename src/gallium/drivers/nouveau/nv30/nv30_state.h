@@ -106,6 +106,30 @@ struct nv30_fragprog_data {
    unsigned index;
 };
 
+/* color output remap for B8 (blue = red) and G8B8 (green = red, blue = green) */
+enum nv30_rt_remap {
+   NV30_RT_REMAP_NONE,
+   NV30_RT_REMAP_B8,
+   NV30_RT_REMAP_G8B8,
+};
+
+/* translated code of a fragment program variant */
+struct nv30_fragprog_code {
+   bool translated;
+   uint32_t *insn;
+   unsigned insn_len;
+   uint16_t texcoord[10];
+   struct nv30_fragprog_data *consts;
+   unsigned nr_consts;
+   struct pipe_resource *buffer;
+   uint32_t vp_or;
+   uint32_t fp_control;
+   uint32_t point_sprite_control;
+   uint32_t coord_conventions;
+   uint32_t texcoords;
+   uint32_t rt_enable;
+};
+
 struct nv30_fragprog {
    struct pipe_shader_state pipe;
    struct tgsi_shader_info info;
@@ -127,6 +151,11 @@ struct nv30_fragprog {
    uint32_t coord_conventions;
    uint32_t texcoords;
    uint32_t rt_enable;
+
+   /* B8/G8B8 render targets (nv30_rt_remap): code per remap kind, the
+    * current one lives in the fields above */
+   unsigned rt_remap;
+   struct nv30_fragprog_code variant[3];
 };
 
 struct nv30_vertex_element {

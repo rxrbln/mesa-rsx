@@ -305,7 +305,7 @@ nv30_init_screen_caps(struct nv30_screen *screen)
 }
 
 /* NV40 class (and the RSX) samples and renders FP16 and FP32, blends and
- * filters FP16; NV30 does none of it
+ * filters FP16, renders R8/RG8 to B8/G8B8 surfaces; NV30 does none of it
  */
 static unsigned
 nv40_float_bindings(enum pipe_format format)
@@ -318,6 +318,10 @@ nv40_float_bindings(enum pipe_format format)
       return PIPE_BIND_SAMPLER_VIEW | PIPE_BIND_RENDER_TARGET;
    case PIPE_FORMAT_R16G16_FLOAT:
       return PIPE_BIND_SAMPLER_VIEW;
+   /* B8/G8B8 surfaces with the fragment output remap (nv30_rt_remap) */
+   case PIPE_FORMAT_R8_UNORM:
+   case PIPE_FORMAT_R8G8_UNORM:
+      return PIPE_BIND_RENDER_TARGET | PIPE_BIND_BLENDABLE;
    default:
       return 0;
    }

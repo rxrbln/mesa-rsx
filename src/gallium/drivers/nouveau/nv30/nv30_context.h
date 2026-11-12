@@ -163,6 +163,9 @@ nv30_fragprog_init(struct pipe_context *pipe);
 void
 nv30_fragprog_validate(struct nv30_context *nv30);
 
+enum nv30_rt_remap
+nv30_rt_remap(struct nv30_context *nv30);
+
 void
 nv30_texture_init(struct pipe_context *pipe);
 

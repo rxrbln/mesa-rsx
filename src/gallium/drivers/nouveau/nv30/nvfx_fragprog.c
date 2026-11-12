@@ -5,6 +5,7 @@
 #include "util/u_dynarray.h"
 #include "util/u_inlines.h"
 #include "util/u_debug.h"
+#include "util/bitscan.h"
 #include "util/u_memory.h"
 #include "util/u_dynarray.h"
 
@@ -30,6 +31,7 @@ struct nvfx_fpc {
    unsigned num_requested_tmps;
 
    int num_regs;
+   unsigned color_outputs;	/* hw result registers of color outputs */
 
    unsigned inst_offset;
    unsigned have_const;
@@ -938,6 +940,7 @@ nvfx_fragprog_parse_decl_output(struct nvfx_fpc *fpc,
          NOUVEAU_ERR("bad rcol index\n");
          return false;
       }
+      fpc->color_outputs |= 1u << hw;
       break;
    default:
       NOUVEAU_ERR("bad output semantic\n");
@@ -1098,6 +1101,25 @@ _nvfx_fragprog_translate(uint16_t oclass, struct nv30_fragprog *fp, struct util_
       }
    }
    util_dynarray_append(&insns, fp->insn_len);
+
+   /* after the branch target of the end: B8 stores blue, G8B8 green and
+    * blue (in memory order), from red and red, green */
+   if (fp->rt_remap) {
+      const struct nvfx_src none = nvfx_src(nvfx_reg(NVFXSR_NONE, 0));
+      const bool g8b8 = fp->rt_remap == NV30_RT_REMAP_G8B8;
+
+      u_foreach_bit(hw, fpc->color_outputs) {
+         /* result hw is written as half register 2 * hw */
+         struct nvfx_src res = nvfx_src(nvfx_reg(NVFXSR_OUTPUT, hw * 2));
+
+         if (g8b8)
+            nvfx_fp_emit(fpc, arith(0, MOV, nvfx_reg(NVFXSR_OUTPUT, hw),
+                                    NVFX_FP_MASK_Y | NVFX_FP_MASK_Z, swz(res, X, X, Y, X), none, none));
+         else
+            nvfx_fp_emit(fpc, arith(0, MOV, nvfx_reg(NVFXSR_OUTPUT, hw),
+                                    NVFX_FP_MASK_Z, swz(res, X, X, X, X), none, none));
+      }
+   }
 
    for(unsigned i = 0; i < fpc->label_relocs.size; i += sizeof(struct nvfx_relocation))
    {

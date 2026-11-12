@@ -298,8 +298,36 @@ nv30_validate_blend(struct nv30_context *nv30)
 {
    struct nouveau_pushbuf *push = nv30->base.pushbuf;
 
-   PUSH_SPACE(push, nv30->blend->size);
+   /* also runs for framebuffer changes, possibly before a blend state is bound */
+   if (!nv30->blend)
+      return;
+
+   PUSH_SPACE(push, nv30->blend->size + 4);
    PUSH_DATAp(push, nv30->blend->data, nv30->blend->size);
+
+   /* B8: red is stored as blue; G8B8: red as green, green as blue */
+   if (nv30_rt_remap(nv30)) {
+      const struct pipe_blend_state *b = &nv30->blend->pipe;
+      const bool g8b8 = nv30_rt_remap(nv30) == NV30_RT_REMAP_G8B8;
+      uint32_t cmask = 0, mrt = 0;
+      unsigned i;
+
+      for (i = 0; i < 4; i++) {
+         unsigned m = b->rt[b->independent_blend_enable ? i : 0].colormask;
+         unsigned r = !!(m & PIPE_MASK_R), g = g8b8 && (m & PIPE_MASK_G);
+
+         if (i == 0)
+            cmask = g8b8 ? (r << 8 | g) : r;
+         else
+            mrt |= g8b8 ? (r << (2 + i * 4) | g << (3 + i * 4)) : r << (3 + i * 4);
+      }
+      BEGIN_NV04(push, NV30_3D(COLOR_MASK), 1);
+      PUSH_DATA (push, cmask);
+      if (nv30->screen->eng3d->oclass >= NV40_3D_CLASS) {
+         BEGIN_NV04(push, NV40_3D(MRT_COLOR_MASK), 1);
+         PUSH_DATA (push, mrt);
+      }
+   }
 }
 
 static void
@@ -403,7 +431,7 @@ struct state_validate {
 
 static struct state_validate hwtnl_validate_list[] = {
     { nv30_validate_fb,            NV30_NEW_FRAMEBUFFER },
-    { nv30_validate_blend,         NV30_NEW_BLEND },
+    { nv30_validate_blend,         NV30_NEW_BLEND | NV30_NEW_FRAMEBUFFER },
     { nv30_validate_zsa,           NV30_NEW_ZSA | NV30_NEW_FRAMEBUFFER },
     { nv30_validate_rasterizer,    NV30_NEW_RASTERIZER },
     { nv30_validate_multisample,   NV30_NEW_SAMPLE_MASK | NV30_NEW_BLEND |
@@ -415,7 +443,7 @@ static struct state_validate hwtnl_validate_list[] = {
     { nv30_validate_scissor,       NV30_NEW_SCISSOR | NV30_NEW_RASTERIZER },
     { nv30_validate_viewport,      NV30_NEW_VIEWPORT },
     { nv30_validate_clip,          NV30_NEW_CLIP | NV30_NEW_RASTERIZER },
-    { nv30_fragprog_validate,      NV30_NEW_FRAGPROG | NV30_NEW_FRAGCONST },
+    { nv30_fragprog_validate,      NV30_NEW_FRAGPROG | NV30_NEW_FRAGCONST | NV30_NEW_FRAMEBUFFER },
     { nv30_vertprog_validate,      NV30_NEW_VERTPROG | NV30_NEW_VERTCONST |
                                    NV30_NEW_FRAGPROG | NV30_NEW_RASTERIZER },
     { nv30_validate_fragment,      NV30_NEW_FRAMEBUFFER | NV30_NEW_FRAGPROG },
@@ -436,7 +464,7 @@ static struct state_validate hwtnl_validate_list[] = {
 
 static struct state_validate swtnl_validate_list[] = {
     { nv30_validate_fb,            NV30_NEW_FRAMEBUFFER },
-    { nv30_validate_blend,         NV30_NEW_BLEND },
+    { nv30_validate_blend,         NV30_NEW_BLEND | NV30_NEW_FRAMEBUFFER },
     { nv30_validate_zsa,           NV30_NEW_ZSA | NV30_NEW_FRAMEBUFFER },
     { nv30_validate_rasterizer,    NV30_NEW_RASTERIZER },
     { nv30_validate_multisample,   NV30_NEW_SAMPLE_MASK | NV30_NEW_BLEND |
@@ -446,7 +474,7 @@ static struct state_validate swtnl_validate_list[] = {
     { nv30_validate_stencil_ref,   NV30_NEW_STENCIL_REF },
     { nv30_validate_stipple,       NV30_NEW_STIPPLE },
     { nv30_validate_scissor,       NV30_NEW_SCISSOR | NV30_NEW_RASTERIZER },
-    { nv30_fragprog_validate,      NV30_NEW_FRAGPROG | NV30_NEW_FRAGCONST },
+    { nv30_fragprog_validate,      NV30_NEW_FRAGPROG | NV30_NEW_FRAGCONST | NV30_NEW_FRAMEBUFFER },
     { nv30_validate_fragment,      NV30_NEW_FRAMEBUFFER | NV30_NEW_FRAGPROG },
     { nv30_fragtex_validate,       NV30_NEW_FRAGTEX },
     {}
