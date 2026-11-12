@@ -31,7 +31,8 @@ struct nvfx_fpc {
    unsigned num_requested_tmps;
 
    int num_regs;
-   unsigned color_outputs;	/* hw result registers of color outputs */
+   unsigned color_outputs;
+   int pcoord_input;	/* input index of the point coordinate, -1 none */	/* hw result registers of color outputs */
 
    unsigned inst_offset;
    unsigned have_const;
@@ -910,6 +911,7 @@ nvfx_fragprog_assign_generic(struct nvfx_fpc *fpc,
                fpc->fp->vp_or |= (0x00001000 << (hw - 8));
             }
             if (fdec->Semantic.Name == TGSI_SEMANTIC_PCOORD) {
+               fpc->pcoord_input = idx;
                fpc->fp->texcoord[hw] = 0xfffe;
                fpc->fp->point_sprite_control |= (0x00000100 << hw);
             } else {
@@ -1045,6 +1047,19 @@ nvfx_fragprog_prepare(struct nvfx_fpc *fpc)
       fpc->r_temps_discard = 0ULL;
    }
 
+   /* lower left origin: the program reads (s, 1 - t) */
+   if (fpc->fp->pcoord_flip && fpc->pcoord_input >= 0) {
+      const struct nvfx_src none = nvfx_src(nvfx_reg(NVFXSR_NONE, 0));
+      struct nvfx_src in = nvfx_src(fpc->r_input[fpc->pcoord_input]);
+      struct nvfx_reg t = temp(fpc);
+
+      fpc->r_temps_discard = 0ULL;
+      nvfx_fp_emit(fpc, arith(0, MOV, t, NVFX_FP_MASK_ALL, in, none, none));
+      nvfx_fp_emit(fpc, arith(0, ADD, t, NVFX_FP_MASK_Y, neg(in),
+                              nvfx_src(nvfx_fp_imm(fpc, 1, 1, 1, 1)), none));
+      fpc->r_input[fpc->pcoord_input] = t;
+   }
+
    return true;
 
 out_err:
@@ -1076,6 +1091,7 @@ _nvfx_fragprog_translate(uint16_t oclass, struct nv30_fragprog *fp, struct util_
    fpc->max_temps = fpc->is_nv4x ? 48 : 32;
    fpc->fp = fp;
    fpc->num_regs = 2;
+   fpc->pcoord_input = -1;
    memset(fp->texcoord, 0xff, sizeof(fp->texcoord));
 
    if (fp->info.properties[TGSI_PROPERTY_FS_COORD_ORIGIN])

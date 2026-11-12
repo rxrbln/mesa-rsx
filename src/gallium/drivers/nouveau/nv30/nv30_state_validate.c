@@ -411,13 +411,9 @@ nv30_validate_point_coord(struct nv30_context *nv30)
       if (fp)
          hw |= fp->point_sprite_control;
 
-      if (rasterizer->sprite_coord_mode == PIPE_SPRITE_COORD_LOWER_LEFT) {
-         if (hw)
-            nv30->draw_flags |= NV30_NEW_RASTERIZER;
-      } else
-      if (rasterizer->point_quad_rasterization) {
+      /* the lower left origin is the fragment program's (nv30_fragprog_key) */
+      if (rasterizer->point_quad_rasterization)
          hw |= NV30_3D_POINT_SPRITE_ENABLE;
-      }
    }
 
    BEGIN_NV04(push, NV30_3D(POINT_SPRITE), 1);
@@ -444,7 +440,8 @@ static struct state_validate hwtnl_validate_list[] = {
     { nv30_validate_scissor,       NV30_NEW_SCISSOR | NV30_NEW_RASTERIZER },
     { nv30_validate_viewport,      NV30_NEW_VIEWPORT },
     { nv30_validate_clip,          NV30_NEW_CLIP | NV30_NEW_RASTERIZER },
-    { nv30_fragprog_validate,      NV30_NEW_FRAGPROG | NV30_NEW_FRAGCONST | NV30_NEW_FRAMEBUFFER },
+    { nv30_fragprog_validate,      NV30_NEW_FRAGPROG | NV30_NEW_FRAGCONST | NV30_NEW_FRAMEBUFFER |
+                                   NV30_NEW_RASTERIZER },
     { nv30_vertprog_validate,      NV30_NEW_VERTPROG | NV30_NEW_VERTCONST |
                                    NV30_NEW_FRAGPROG | NV30_NEW_RASTERIZER },
     { nv30_validate_fragment,      NV30_NEW_FRAMEBUFFER | NV30_NEW_FRAGPROG },
@@ -476,7 +473,8 @@ static struct state_validate swtnl_validate_list[] = {
     { nv30_validate_stencil_ref,   NV30_NEW_STENCIL_REF },
     { nv30_validate_stipple,       NV30_NEW_STIPPLE },
     { nv30_validate_scissor,       NV30_NEW_SCISSOR | NV30_NEW_RASTERIZER },
-    { nv30_fragprog_validate,      NV30_NEW_FRAGPROG | NV30_NEW_FRAGCONST | NV30_NEW_FRAMEBUFFER },
+    { nv30_fragprog_validate,      NV30_NEW_FRAGPROG | NV30_NEW_FRAGCONST | NV30_NEW_FRAMEBUFFER |
+                                   NV30_NEW_RASTERIZER },
     { nv30_validate_fragment,      NV30_NEW_FRAMEBUFFER | NV30_NEW_FRAGPROG },
     { nv30_fragtex_validate,       NV30_NEW_FRAGTEX },
     {}

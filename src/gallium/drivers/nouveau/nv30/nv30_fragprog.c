@@ -64,12 +64,18 @@ nv30_fragprog_upload(struct nv30_context *nv30)
       nouveau_buffer_migrate(nv, nv04_resource(fp->buffer), NOUVEAU_BO_VRAM);
 }
 
-/* store the current code as its variant, load the one of @remap */
-static void
-nv30_fragprog_select_variant(struct nv30_fragprog *fp, unsigned remap)
+static unsigned
+nv30_fragprog_cur_key(const struct nv30_fragprog *fp)
 {
-   struct nv30_fragprog_code *cur = &fp->variant[fp->rt_remap];
-   const struct nv30_fragprog_code *want = &fp->variant[remap];
+   return fp->rt_remap | (fp->pcoord_flip ? NV30_FRAGPROG_KEY_PCOORD_FLIP : 0);
+}
+
+/* store the current code as its variant, load the one of @key */
+static void
+nv30_fragprog_select_variant(struct nv30_fragprog *fp, unsigned key)
+{
+   struct nv30_fragprog_code *cur = &fp->variant[nv30_fragprog_cur_key(fp)];
+   const struct nv30_fragprog_code *want = &fp->variant[key];
 
    *cur = (struct nv30_fragprog_code){
       fp->translated, fp->insn, fp->insn_len, { 0 }, fp->consts, fp->nr_consts,
@@ -91,8 +97,9 @@ nv30_fragprog_select_variant(struct nv30_fragprog *fp, unsigned remap)
    fp->coord_conventions = want->coord_conventions;
    fp->texcoords = want->texcoords;
    fp->rt_enable = want->rt_enable;
-   memset(&fp->variant[remap], 0, sizeof(fp->variant[remap]));
-   fp->rt_remap = remap;
+   memset(&fp->variant[key], 0, sizeof(fp->variant[key]));
+   fp->rt_remap = key & ~NV30_FRAGPROG_KEY_PCOORD_FLIP;
+   fp->pcoord_flip = key & NV30_FRAGPROG_KEY_PCOORD_FLIP;
 }
 
 /* B8 and G8B8 surfaces (R8, R8G8) store the shader's blue (and green) */
@@ -113,6 +120,17 @@ nv30_rt_remap(struct nv30_context *nv30)
    }
 }
 
+/* the hardware generates point coordinates from the upper left only */
+static unsigned
+nv30_fragprog_key(struct nv30_context *nv30)
+{
+   const struct pipe_rasterizer_state *rast = nv30->rast ? &nv30->rast->pipe : NULL;
+   bool flip = rast && rast->point_quad_rasterization &&
+               rast->sprite_coord_mode == PIPE_SPRITE_COORD_LOWER_LEFT;
+
+   return nv30_rt_remap(nv30) | (flip ? NV30_FRAGPROG_KEY_PCOORD_FLIP : 0);
+}
+
 void
 nv30_fragprog_validate(struct nv30_context *nv30)
 {
@@ -126,8 +144,8 @@ nv30_fragprog_validate(struct nv30_context *nv30)
    if (!fp)
       return;
 
-   if (fp->rt_remap != nv30_rt_remap(nv30)) {
-      nv30_fragprog_select_variant(fp, nv30_rt_remap(nv30));
+   if (nv30_fragprog_cur_key(fp) != nv30_fragprog_key(nv30)) {
+      nv30_fragprog_select_variant(fp, nv30_fragprog_key(nv30));
       nv30->state.fragprog = NULL;
    }
 
