@@ -55,7 +55,7 @@ nv30_fragprog_upload(struct nv30_context *nv30)
                             PIPE_MAP_WRITE | PIPE_MAP_DISCARD_WHOLE_RESOURCE,
                             &transfer);
       for (i = 0; i < fp->insn_len; i++)
-         *map++ = (fp->insn[i] >> 16) | (fp->insn[i] << 16);
+         *map++ = nv30_fragprog_word(fp->insn[i]);
       pipe_buffer_unmap(pipe, transfer);
    }
 #endif

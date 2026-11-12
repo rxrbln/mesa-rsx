@@ -125,14 +125,19 @@ nv30_transfer_rect_fragprog(struct nv30_context *nv30)
          u32 *map = pipe_buffer_map(pipe, nv30->blit_fp,
                                     PIPE_MAP_WRITE, &transfer);
          if (map) {
-            map[0] = 0x17009e00; /* texr r0, i[tex0], texture[0]; end; */
-            map[1] = 0x1c9dc801;
-            map[2] = 0x0001c800;
-            map[3] = 0x3fe1c800;
-            map[4] = 0x01401e81; /* end; */
-            map[5] = 0x1c9dc800;
-            map[6] = 0x0001c800;
-            map[7] = 0x0001c800;
+            static const uint32_t insn[] = {
+               0x17009e00, /* texr r0, i[tex0], texture[0]; end; */
+               0x1c9dc801,
+               0x0001c800,
+               0x3fe1c800,
+               0x01401e81, /* end; */
+               0x1c9dc800,
+               0x0001c800,
+               0x0001c800,
+            };
+
+            for (unsigned i = 0; i < ARRAY_SIZE(insn); i++)
+               map[i] = nv30_fragprog_word(insn[i]);
             pipe_buffer_unmap(pipe, transfer);
          }
 

@@ -172,6 +172,15 @@ nv30_rt_remap(struct nv30_context *nv30);
 void
 nv30_vertprog_set_instance(struct nv30_context *nv30, unsigned instance);
 
+/* a fragment program word as the GPU reads it from memory: the halfwords
+ * swapped on big-endian hosts (the RSX), in host order on little-endian
+ */
+static inline uint32_t
+nv30_fragprog_word(uint32_t insn)
+{
+   return UTIL_ARCH_BIG_ENDIAN ? (insn >> 16) | (insn << 16) : insn;
+}
+
 void nv30_zcull_validate(struct nv30_context *nv30);
 void nv30_zcull_clear(struct nv30_context *nv30, bool depth, bool stencil);
 void nv30_zcull_touch(struct nv30_context *nv30, struct pipe_resource *pt);
