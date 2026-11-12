@@ -294,6 +294,12 @@ nouveau_device_uuid(struct pipe_screen *pscreen, char *uuid)
    const struct nouveau_screen *screen = nouveau_screen(pscreen);
    nv_device_uuid(&screen->device->info, (void *)uuid, PIPE_UUID_SIZE, false);
 }
+/* the PS3 RSX GART is a small XDR pool shared by all clients */
+static unsigned
+nouveau_pushbuf_size(struct nouveau_screen *screen)
+{
+   return screen->drm->rsx ? 128 * 1024 : 512 * 1024;
+}
 
 int
 nouveau_screen_init(struct nouveau_screen *screen, struct nouveau_device *dev)
@@ -405,7 +411,7 @@ nouveau_screen_init(struct nouveau_screen *screen, struct nouveau_device *dev)
    if (ret)
       goto err;
    ret = nouveau_pushbuf_create(screen, NULL, screen->client, screen->channel,
-                                4, 512 * 1024, &screen->pushbuf);
+                                4, nouveau_pushbuf_size(screen), &screen->pushbuf);
    if (ret)
       goto err;
 
@@ -515,7 +521,7 @@ nouveau_context_init(struct nouveau_context *context, struct nouveau_screen *scr
       return ret;
 
    ret = nouveau_pushbuf_create(screen, context, context->client, screen->channel,
-                                4, 512 * 1024, &context->pushbuf);
+                                4, nouveau_pushbuf_size(screen), &context->pushbuf);
    if (ret)
       return ret;
 
