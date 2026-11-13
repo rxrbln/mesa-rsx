@@ -45,6 +45,7 @@ struct nv30_context {
    struct nouveau_context base;
    struct nv30_screen *screen;
    struct blitter_context *blitter;
+   struct primconvert_context *primconvert;	/* modes the hardware is not given */
 
    struct nouveau_bufctx *bufctx;
 

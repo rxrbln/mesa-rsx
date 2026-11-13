@@ -24,6 +24,7 @@
  */
 
 #include "draw/draw_context.h"
+#include "indices/u_primconvert.h"
 #include "util/u_upload_mgr.h"
 
 #include "nv_object.xml.h"
@@ -154,6 +155,9 @@ nv30_context_destroy(struct pipe_context *pipe)
    if (nv30->blitter)
       util_blitter_destroy(nv30->blitter);
 
+   if (nv30->primconvert)
+      util_primconvert_destroy(nv30->primconvert);
+
    if (nv30->draw)
       draw_destroy(nv30->draw);
 
@@ -261,6 +265,14 @@ nv30_context_create(struct pipe_screen *pscreen, void *priv, unsigned ctxflags)
    if (!nv30->blitter) {
       nv30_context_destroy(pipe);
       return NULL;
+   }
+
+   if (screen->base.base.caps.supported_prim_modes != BITFIELD_MASK(MESA_PRIM_COUNT)) {
+      nv30->primconvert = util_primconvert_create(pipe, screen->base.base.caps.supported_prim_modes);
+      if (!nv30->primconvert) {
+         nv30_context_destroy(pipe);
+         return NULL;
+      }
    }
 
    nouveau_context_init_vdec(&nv30->base);

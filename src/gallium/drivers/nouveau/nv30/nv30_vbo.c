@@ -28,6 +28,7 @@
 #include "util/u_inlines.h"
 #include "util/u_prim.h"
 #include "util/u_upload_mgr.h"
+#include "indices/u_primconvert.h"
 #include "translate/translate.h"
 
 #include "nouveau_fence.h"
@@ -655,6 +656,13 @@ nv30_draw_vbo(struct pipe_context *pipe, const struct pipe_draw_info *info,
    struct nv30_context *nv30 = nv30_context(pipe);
    struct nouveau_pushbuf *push = nv30->base.pushbuf;
    int i;
+
+   if (nv30->primconvert &&
+       !(pipe->screen->caps.supported_prim_modes & BITFIELD_BIT(info->mode))) {
+      util_primconvert_save_rasterizer_state(nv30->primconvert, &nv30->rast->pipe);
+      util_primconvert_draw_vbo(nv30->primconvert, info, drawid_offset, indirect, draws, 1);
+      return;
+   }
 
    /* before any state is emitted: the copies are blits, draws themselves */
    if (nv30->vertprog.num_textures)
