@@ -611,6 +611,7 @@ nv30_miptree_surface_new(struct pipe_context *pipe,
 static void
 nv30_miptree_surface_del(struct pipe_context *pipe, struct pipe_surface *ps)
 {
+   pipe_resource_reference(&ps->texture, NULL);
    FREE(ps);
 }
 
