@@ -493,30 +493,31 @@ static struct state_validate swtnl_validate_list[] = {
 static void
 nv30_state_unknown(struct nv30_context *nv30)
 {
-   bool nv40 = nv30->screen->eng3d->oclass >= NV40_3D_CLASS;
-
    nv30->state.num_vtxelts = NV30_3D_VTXFMT__LEN;
    nv30->state.index_bias = INT_MIN;
    nv30->state.prim_restart = -1;
    nv30->state.fragprog = NULL;
    nv30->state.zcull_en = -1;
    nv30->state.zcull_mt = NULL;
-   /* all hardware texture units: 16 fragment and 4 vertex ones on NV40 */
-   nv30->fragprog.dirty_samplers = BITFIELD_MASK(nv40 ? 16 : 8);
-   if (nv40)
-      nv30->vertprog.dirty_samplers = BITFIELD_MASK(4);
 }
 
 static void
 nv30_state_context_switch(struct nv30_context *nv30)
 {
    struct nv30_context *prev = nv30->screen->cur_ctx;
+   bool nv40 = nv30->screen->eng3d->oclass >= NV40_3D_CLASS;
 
    if (prev)
       nv30->state = prev->state;
    else
       nv30_state_unknown(nv30);
    nv30->dirty = NV30_NEW_ALL;
+   /* the texture units hold the previous context's textures, possibly freed
+    * ones: all units, 16 fragment and 4 vertex ones on NV40
+    */
+   nv30->fragprog.dirty_samplers = BITFIELD_MASK(nv40 ? 16 : 8);
+   if (nv40)
+      nv30->vertprog.dirty_samplers = BITFIELD_MASK(4);
 
    if (!nv30->vertex)
       nv30->dirty &= ~(NV30_NEW_VERTEX | NV30_NEW_ARRAYS);
