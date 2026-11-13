@@ -24,6 +24,8 @@
  */
 
 #include "pipe/p_defines.h"
+#include "util/format/u_format.h"
+#include "util/u_blitter.h"
 #include "util/u_pack_color.h"
 
 #include "nouveau_gldefs.h"
@@ -79,6 +81,33 @@ nv30_clear(struct pipe_context *pipe, unsigned buffers,
    struct nouveau_pushbuf *push = nv30->base.pushbuf;
    struct pipe_framebuffer_state *fb = &nv30->framebuffer;
    uint32_t colr = 0, zeta = 0, mode = 0;
+   unsigned i;
+
+   /* CLEAR_SURFACE takes no float color, the RSX raises STATE_INVALID: draw */
+   for (i = 0; (buffers & PIPE_CLEAR_COLOR) && i < fb->nr_cbufs; i++) {
+      if (fb->cbufs[i].texture && util_format_is_float(fb->cbufs[i].format))
+         break;
+   }
+   if ((buffers & PIPE_CLEAR_COLOR) && i < fb->nr_cbufs) {
+      unsigned minx = 0, miny = 0, maxx = fb->width, maxy = fb->height;
+
+      if (scissor_state) {
+         minx = scissor_state->minx;
+         miny = scissor_state->miny;
+         maxx = MIN2(maxx, scissor_state->maxx);
+         maxy = MIN2(maxy, scissor_state->maxy);
+      }
+      for (i = 0; i < fb->nr_cbufs && minx < maxx && miny < maxy; i++) {
+         if (!fb->cbufs[i].texture)
+            continue;
+         nv30_blitter_save(nv30);
+         util_blitter_clear_render_target(nv30->blitter, &fb->cbufs[i], color,
+                                          minx, miny, maxx - minx, maxy - miny);
+      }
+      buffers &= ~PIPE_CLEAR_COLOR;
+      if (!buffers)
+         return;
+   }
 
    if (!nv30_state_validate(nv30, NV30_NEW_FRAMEBUFFER, true))
       return;
@@ -174,6 +203,12 @@ nv30_clear_render_target(struct pipe_context *pipe, struct pipe_surface *ps,
    struct nouveau_pushbuf *push = nv30->base.pushbuf;
    struct nouveau_object *eng3d = nv30->screen->eng3d;
    uint32_t rt_format;
+
+   if (util_format_is_float(ps->format)) {
+      nv30_blitter_save(nv30);
+      util_blitter_clear_render_target(nv30->blitter, ps, color, x, y, w, h);
+      return;
+   }
 
    nv30_surface_init(sf, ps->texture, ps);
    nv30_miptree_written(ps->texture);

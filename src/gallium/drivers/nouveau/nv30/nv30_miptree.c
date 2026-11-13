@@ -29,8 +29,10 @@
 
 #include "nv_m2mf.xml.h"
 #include "nv_object.xml.h"
+#include "nv30/nv30-40_3d.xml.h"
 #include "nv30/nv30_screen.h"
 #include "nv30/nv30_context.h"
+#include "nv30/nv30_format.h"
 #include "nv30/nv30_resource.h"
 #include "nv30/nv30_transfer.h"
 #include "nv30/nv30_winsys.h"
@@ -252,6 +254,19 @@ nv30_blit(struct pipe_context *pipe,
 
    /* XXX turn off occlusion queries */
 
+   nv30_blitter_save(nv30);
+   util_blitter_blit(nv30->blitter, &info, NULL);
+}
+
+/* the state the util_blitter operations restore */
+void
+nv30_blitter_save(struct nv30_context *nv30)
+{
+   struct pipe_constant_buffer cb = {
+      .buffer = nv30->fragprog.constbuf,
+      .buffer_size = nv30->fragprog.constbuf_nr * 4 * sizeof(float),
+   };
+
    util_blitter_save_vertex_buffers(nv30->blitter, nv30->vtxbuf, nv30->num_vtxbufs);
    util_blitter_save_vertex_elements(nv30->blitter, nv30->vertex);
    util_blitter_save_vertex_shader(nv30->blitter, nv30->vertprog.program);
@@ -259,6 +274,8 @@ nv30_blit(struct pipe_context *pipe,
    util_blitter_save_viewport(nv30->blitter, &nv30->viewport);
    util_blitter_save_scissor(nv30->blitter, &nv30->scissor);
    util_blitter_save_fragment_shader(nv30->blitter, nv30->fragprog.program);
+   assert(nv30->blitter->cb_slot == 0);
+   util_blitter_save_fragment_constant_buffer_slot(nv30->blitter, &cb);
    util_blitter_save_blend(nv30->blitter, nv30->blend);
    util_blitter_save_depth_stencil_alpha(nv30->blitter,
                                          nv30->zsa);
@@ -272,7 +289,6 @@ nv30_blit(struct pipe_context *pipe,
                      nv30->fragprog.num_textures, nv30->fragprog.textures);
    util_blitter_save_render_condition(nv30->blitter, nv30->render_cond_query,
                                       nv30->render_cond_cond, nv30->render_cond_mode);
-   util_blitter_blit(nv30->blitter, &info, NULL);
 }
 
 void
@@ -452,8 +468,13 @@ nv30_miptree_create(struct pipe_screen *pscreen,
    /* the swizzled layout of formats wider than 32 bit (FP16/FP32) is not
     * known, keep them linear; compressed formats are handled below
     */
+   /* a swizzled float, B8 or G8B8 render target raises PGRAPH STATE_INVALID */
    if ((pt->target == PIPE_TEXTURE_RECT) ||
        (pt->bind & PIPE_BIND_SCANOUT) ||
+       ((pt->bind & PIPE_BIND_RENDER_TARGET) &&
+        (util_format_is_float(pt->format) ||
+         nv30_format(pscreen, pt->format)->hw == NV30_3D_RT_FORMAT_COLOR_B8 ||
+         nv30_format(pscreen, pt->format)->hw == NV30_3D_RT_FORMAT_COLOR_G8B8)) ||
        (blocksz > 4 && !util_format_is_compressed(pt->format)) ||
        !util_is_power_of_two_or_zero(pt->width0) ||
        !util_is_power_of_two_or_zero(pt->height0) ||

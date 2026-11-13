@@ -212,6 +212,9 @@ void
 nv30_framebuffer_written(struct nv30_context *nv30);
 
 void
+nv30_blitter_save(struct nv30_context *nv30);
+
+void
 nv30_fragtex_sampler_states_bind(struct pipe_context *pipe,
                                  unsigned nr, void **hwcso);
 

@@ -1,6 +1,8 @@
 #ifndef __NV30_FORMAT_H__
 #define __NV30_FORMAT_H__
 
+#define NV30_3D_RT_FORMAT_COLOR_G8B8 0xa
+
 struct nv30_format_info {
    unsigned bindings;
 };
