@@ -213,7 +213,7 @@ nv30_clear_render_target(struct pipe_context *pipe, struct pipe_surface *ps,
    nv30_surface_init(sf, ps->texture, ps);
    nv30_miptree_written(ps->texture);
 
-   rt_format = nv30_format(pipe->screen, ps->format)->hw;
+   rt_format = nv30_rt_color_format(pipe->screen, ps->format);
    if (util_format_get_blocksize(ps->format) == 4)
       rt_format |= NV30_3D_RT_FORMAT_ZETA_Z24S8;
    else

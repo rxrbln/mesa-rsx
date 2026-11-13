@@ -2,6 +2,8 @@
 #define __NV30_FORMAT_H__
 
 #define NV30_3D_RT_FORMAT_COLOR_G8B8 0xa
+/* X8R8G8B8 with zeroed padding (GCM X8R8G8B8_Z8R8G8B8); 0x5 pads with ones */
+#define NV30_3D_RT_FORMAT_COLOR_X8R8G8B8_Z8 0x4
 
 struct nv30_format_info {
    unsigned bindings;
@@ -41,6 +43,8 @@ nv30_format(struct pipe_screen *pscreen, enum pipe_format format)
 {
    return &nv30_format_table[format];
 }
+
+unsigned nv30_rt_color_format(struct pipe_screen *pscreen, enum pipe_format format);
 
 extern const struct nv30_vtxfmt nv30_vtxfmt_table[];
 static inline const struct nv30_vtxfmt *

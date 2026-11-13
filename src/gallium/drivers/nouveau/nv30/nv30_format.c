@@ -261,3 +261,19 @@ nv30_texfmt_table[PIPE_FORMAT_COUNT] = {
    _(R32G32B32A32_FLOAT, RGBA32F , 0, C, C, C, C, 2, 1, 0, 3, NONE, ____),
 };
 #undef _
+
+/*
+ * The RT_FORMAT color code of @format. The RSX hangs (PFIFO stalls, the PS3
+ * powers off later) when some fragment programs (fixed function DECAL of a 3D
+ * texture over the interpolated color, mesa-demos stex3d) render into an
+ * X8R8G8B8 surface padded with ones, not with zeros.
+ */
+unsigned
+nv30_rt_color_format(struct pipe_screen *pscreen, enum pipe_format format)
+{
+   unsigned hw = nv30_format(pscreen, format)->hw;
+
+   if (hw == NV30_3D_RT_FORMAT_COLOR_X8R8G8B8 && nv30_screen(pscreen)->base.drm->rsx)
+      hw = NV30_3D_RT_FORMAT_COLOR_X8R8G8B8_Z8;
+   return hw;
+}
