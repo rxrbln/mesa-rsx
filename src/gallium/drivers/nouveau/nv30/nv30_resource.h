@@ -43,7 +43,15 @@ struct nv30_miptree {
    int zcull;		/* RSX ZCULL region of the depth buffer, -1 none yet, -2 none */
    int tile;		/* RSX tile region, -1 none */
    bool zcull_stale;	/* written other than by rendering */
+   unsigned serial;	/* counts writes, for copies of the contents */
 };
+
+static inline void
+nv30_miptree_written(struct pipe_resource *pt)
+{
+   if (pt && pt->target != PIPE_BUFFER)
+      ((struct nv30_miptree *)pt)->serial++;
+}
 
 unsigned nv30_tile_pitch(struct pipe_screen *pscreen, const struct pipe_resource *pt, unsigned pitch);
 void nv30_tile_bind(struct pipe_screen *pscreen, struct nv30_miptree *mt);

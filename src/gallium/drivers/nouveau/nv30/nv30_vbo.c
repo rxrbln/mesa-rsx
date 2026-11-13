@@ -656,6 +656,10 @@ nv30_draw_vbo(struct pipe_context *pipe, const struct pipe_draw_info *info,
    struct nouveau_pushbuf *push = nv30->base.pushbuf;
    int i;
 
+   /* before any state is emitted: the copies are blits, draws themselves */
+   if (nv30->vertprog.num_textures)
+      nv40_verttex_update_copies(nv30);
+
    if (!info->primitive_restart &&
        !u_trim_pipe_prim(info->mode, (unsigned*)&draws[0].count))
       return;
@@ -690,6 +694,7 @@ nv30_draw_vbo(struct pipe_context *pipe, const struct pipe_draw_info *info,
       nv30_update_user_vbufs(nv30);
 
    nv30_state_validate(nv30, ~0, true);
+   nv30_framebuffer_written(nv30);
    if (nv30->draw_flags) {
       nv30_render_vbo(pipe, info, drawid_offset, &draws[0]);
       return;

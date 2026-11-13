@@ -82,6 +82,7 @@ nv30_clear(struct pipe_context *pipe, unsigned buffers,
 
    if (!nv30_state_validate(nv30, NV30_NEW_FRAMEBUFFER, true))
       return;
+   nv30_framebuffer_written(nv30);
 
    if (scissor_state) {
       uint32_t minx = scissor_state->minx;
@@ -175,6 +176,7 @@ nv30_clear_render_target(struct pipe_context *pipe, struct pipe_surface *ps,
    uint32_t rt_format;
 
    nv30_surface_init(sf, ps->texture, ps);
+   nv30_miptree_written(ps->texture);
 
    rt_format = nv30_format(pipe->screen, ps->format)->hw;
    if (util_format_get_blocksize(ps->format) == 4)
@@ -236,6 +238,7 @@ nv30_clear_depth_stencil(struct pipe_context *pipe, struct pipe_surface *ps,
    uint32_t rt_format, mode = 0;
 
    nv30_surface_init(sf, ps->texture, ps);
+   nv30_miptree_written(ps->texture);
 
    rt_format = nv30_format(pipe->screen, ps->format)->hw;
    if (util_format_get_blocksize(ps->format) == 4)

@@ -86,6 +86,7 @@ struct nv30_context {
       struct nv30_sampler_state *samplers[PIPE_MAX_SAMPLERS];
       unsigned num_samplers;
       unsigned dirty_samplers;
+      bool copying;	/* blits into the vertex texture copies */
    } vertprog;
 
    struct {
@@ -203,6 +204,12 @@ nv40_verttex_init(struct pipe_context *pipe);
 
 void
 nv40_verttex_validate(struct nv30_context *nv30);
+
+void
+nv40_verttex_update_copies(struct nv30_context *nv30);
+
+void
+nv30_framebuffer_written(struct nv30_context *nv30);
 
 void
 nv30_fragtex_sampler_states_bind(struct pipe_context *pipe,

@@ -83,6 +83,7 @@ nv30_zcull_touch(struct nv30_context *nv30, struct pipe_resource *pt)
 {
    struct nv30_miptree *mt = nv30_miptree(pt);
 
+   nv30_miptree_written(pt);
    if (pt->target != PIPE_BUFFER && util_format_is_depth_or_stencil(pt->format) && mt->zcull >= 0) {
       mt->zcull_stale = true;
       nv30->dirty |= NV30_NEW_ZSA;

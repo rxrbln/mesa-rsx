@@ -229,7 +229,7 @@ nv30_sampler_view_create(struct pipe_context *pipe, struct pipe_resource *pt,
    struct nv30_sampler_view *so;
    bool swap_la;
 
-   so = MALLOC_STRUCT(nv30_sampler_view);
+   so = CALLOC_STRUCT(nv30_sampler_view);
    if (!so)
       return NULL;
    so->pipe = *tmpl;
@@ -318,6 +318,10 @@ static void
 nv30_sampler_view_destroy(struct pipe_context *pipe,
                           struct pipe_sampler_view *view)
 {
+   struct nv30_sampler_view *sv = (struct nv30_sampler_view *)view;
+
+   if (sv->vtx_view)
+      pipe->sampler_view_destroy(pipe, sv->vtx_view);
    pipe_resource_reference(&view->texture, NULL);
    FREE(view);
 }

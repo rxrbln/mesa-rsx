@@ -61,6 +61,9 @@ struct nv30_sampler_view {
    /* 4.8 */
    unsigned base_lod;
    unsigned high_lod;
+   /* RGBA32F copy for the vertex texture units, which fetch nothing else */
+   struct pipe_sampler_view *vtx_view;
+   unsigned vtx_serial;
 };
 
 struct nv30_shader_reloc {

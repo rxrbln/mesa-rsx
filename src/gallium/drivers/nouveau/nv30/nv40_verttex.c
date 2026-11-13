@@ -35,6 +35,103 @@
  * like the fragment units without the swizzle register
  */
 
+/* the vertex units fetch FP32 RGBA, linear, unswizzled: any other view
+ * samples a copy, converted and swizzled by a blit when the texture changed
+ */
+static bool
+nv40_verttex_direct(const struct nv30_sampler_view *sv)
+{
+   return sv->pipe.format == PIPE_FORMAT_R32G32B32A32_FLOAT &&
+          !nv30_miptree(sv->pipe.texture)->swizzled &&
+          sv->pipe.swizzle_r == PIPE_SWIZZLE_X && sv->pipe.swizzle_g == PIPE_SWIZZLE_Y &&
+          sv->pipe.swizzle_b == PIPE_SWIZZLE_Z && sv->pipe.swizzle_a == PIPE_SWIZZLE_W;
+}
+
+static struct pipe_sampler_view *
+nv40_verttex_copy_create(struct nv30_context *nv30, struct nv30_sampler_view *sv)
+{
+   struct pipe_context *pipe = &nv30->base.pipe;
+   struct pipe_resource *pt = sv->pipe.texture, tmpl = {0}, *copy;
+   struct pipe_sampler_view vtmpl = sv->pipe, *view;
+
+   tmpl.target = pt->target;
+   tmpl.format = PIPE_FORMAT_R32G32B32A32_FLOAT;
+   tmpl.width0 = pt->width0;
+   tmpl.height0 = pt->height0;
+   tmpl.depth0 = pt->depth0;
+   tmpl.array_size = pt->array_size;
+   tmpl.last_level = pt->last_level;
+   tmpl.bind = PIPE_BIND_SAMPLER_VIEW | PIPE_BIND_RENDER_TARGET;
+   copy = pipe->screen->resource_create(pipe->screen, &tmpl);
+   if (!copy)
+      return NULL;
+
+   vtmpl.format = tmpl.format;
+   vtmpl.swizzle_r = PIPE_SWIZZLE_X;
+   vtmpl.swizzle_g = PIPE_SWIZZLE_Y;
+   vtmpl.swizzle_b = PIPE_SWIZZLE_Z;
+   vtmpl.swizzle_a = PIPE_SWIZZLE_W;
+   view = pipe->create_sampler_view(pipe, copy, &vtmpl);
+   pipe_resource_reference(&copy, NULL);
+   return view;
+}
+
+void
+nv40_verttex_update_copies(struct nv30_context *nv30)
+{
+   struct pipe_context *pipe = &nv30->base.pipe;
+   unsigned unit, l;
+
+   if (nv30->vertprog.copying)
+      return;
+   nv30->vertprog.copying = true;
+
+   for (unit = 0; unit < nv30->vertprog.num_textures; unit++) {
+      struct nv30_sampler_view *sv = (void *)nv30->vertprog.textures[unit];
+      struct pipe_resource *pt;
+
+      if (!sv || sv->pipe.format == PIPE_FORMAT_NONE || nv40_verttex_direct(sv))
+         continue;
+      pt = sv->pipe.texture;
+      if (!sv->vtx_view) {
+         sv->vtx_view = nv40_verttex_copy_create(nv30, sv);
+         if (!sv->vtx_view)
+            continue;
+         sv->vtx_serial = nv30_miptree(pt)->serial - 1;
+         nv30->vertprog.dirty_samplers |= 1 << unit;
+         nv30->dirty |= NV30_NEW_VERTTEX;
+      }
+      if (sv->vtx_serial == nv30_miptree(pt)->serial)
+         continue;
+      sv->vtx_serial = nv30_miptree(pt)->serial;
+
+      for (l = sv->pipe.u.tex.first_level; l <= sv->pipe.u.tex.last_level; l++) {
+         struct pipe_blit_info info = {0};
+
+         info.src.resource = pt;
+         info.src.level = l;
+         info.src.format = sv->pipe.format;
+         info.src.box.width = u_minify(pt->width0, l);
+         info.src.box.height = pt->target == PIPE_TEXTURE_1D ? 1 : u_minify(pt->height0, l);
+         info.src.box.depth = pt->target == PIPE_TEXTURE_3D ? u_minify(pt->depth0, l) :
+                                                              pt->array_size;
+         info.dst = info.src;
+         info.dst.resource = sv->vtx_view->texture;
+         info.dst.format = sv->vtx_view->format;
+         info.mask = PIPE_MASK_RGBA;
+         info.filter = PIPE_TEX_FILTER_NEAREST;
+         info.swizzle_enable = true;
+         info.swizzle[0] = sv->pipe.swizzle_r;
+         info.swizzle[1] = sv->pipe.swizzle_g;
+         info.swizzle[2] = sv->pipe.swizzle_b;
+         info.swizzle[3] = sv->pipe.swizzle_a;
+         pipe->blit(pipe, &info);
+      }
+   }
+
+   nv30->vertprog.copying = false;
+}
+
 void
 nv40_verttex_validate(struct nv30_context *nv30)
 {
@@ -49,12 +146,17 @@ nv40_verttex_validate(struct nv30_context *nv30)
 
       PUSH_RESET(push, BUFCTX_VERTTEX(unit));
 
+      if (sv && sv->pipe.format != PIPE_FORMAT_NONE && !nv40_verttex_direct(sv))
+         sv = (struct nv30_sampler_view *)sv->vtx_view;
       if (ss && sv && sv->pipe.format != PIPE_FORMAT_NONE) {
          const struct nv30_texfmt *fmt = nv30_texfmt(pscreen, sv->pipe.format);
          struct nv30_miptree *mt = nv30_miptree(sv->pipe.texture);
          unsigned min_lod, max_lod;
-         u32 format = sv->fmt | ss->fmt | fmt->nv40;
-         u32 enable = ss->en;
+         /* the vertex units have no border bit, wrap only S and T, no
+          * anisotropy and no filtering: their filter register is the lod bias */
+         u32 format = (sv->fmt & ~NV30_3D_TEX_FORMAT_NO_BORDER) | ss->fmt | fmt->nv40;
+         u32 wrap = (sv->wrap | (ss->wrap & sv->wrap_mask)) & 0x00000f0f;
+         u32 enable = 0;
 
          if (ss->pipe.min_mip_filter == PIPE_TEX_MIPFILTER_NONE) {
             max_lod = sv->base_lod;
@@ -71,10 +173,11 @@ nv40_verttex_validate(struct nv30_context *nv30)
          PUSH_MTHDs(push, NV40_3D(VTXTEX_FORMAT(unit)), BUFCTX_VERTTEX(unit),
                           mt->base.bo, format, NOUVEAU_BO_VRAM | NOUVEAU_BO_RD,
                           NV30_3D_TEX_FORMAT_DMA0, NV30_3D_TEX_FORMAT_DMA1);
-         PUSH_DATA (push, sv->wrap | (ss->wrap & sv->wrap_mask));
+         PUSH_DATA (push, wrap);
          PUSH_DATA (push, enable);
-         PUSH_DATA (push, sv->npot_size1);
-         PUSH_DATA (push, sv->filt | (ss->filt & sv->filt_mask));
+         PUSH_DATA (push, sv->pipe.texture->target == PIPE_TEXTURE_3D ?
+                          sv->npot_size1 : mt->uniform_pitch);
+         PUSH_DATA (push, ss->filt & 0x1fff);
          PUSH_DATA (push, sv->npot_size0);
          PUSH_DATA (push, ss->bcol);
       } else {

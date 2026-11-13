@@ -625,3 +625,15 @@ nv30_framebuffer_init(struct pipe_context *pctx,
                               nv30_miptree_surface_new,
                               nv30_miptree_surface_del);
 }
+
+/* a draw or clear writes the bound surfaces */
+void
+nv30_framebuffer_written(struct nv30_context *nv30)
+{
+   struct pipe_framebuffer_state *fb = &nv30->framebuffer;
+   unsigned i;
+
+   for (i = 0; i < fb->nr_cbufs; i++)
+      nv30_miptree_written(fb->cbufs[i].texture);
+   nv30_miptree_written(fb->zsbuf.texture);
+}
