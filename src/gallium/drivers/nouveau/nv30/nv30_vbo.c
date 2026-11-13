@@ -563,7 +563,6 @@ nv30_draw_elements(struct nv30_context *nv30, bool shorten,
 
       assert(nouveau_resource_mapped_by_gpu(&res->base));
 
-      nv30_prim_space(push, DIV_ROUND_UP(count, 256));
       BEGIN_NV04(push, NV30_3D(IDXBUF_OFFSET), 2);
       PUSH_RESRC(push, NV30_3D(IDXBUF_OFFSET), BUFCTX_IDXBUF, res, offset,
                        NOUVEAU_BO_LOW | NOUVEAU_BO_RD, 0, 0);
@@ -571,6 +570,14 @@ nv30_draw_elements(struct nv30_context *nv30, bool shorten,
                        (index_size == 2) ? 0x00000010 : 0x00000000,
                        res->domain | NOUVEAU_BO_RD,
                        0, NV30_3D_IDXBUF_FORMAT_DMA1);
+      /* after the state validation: reference the index buffer in this
+       * submission and emit its relocations, it may have moved */
+      if (PUSH_VAL(push)) {
+         PUSH_RESET(push, BUFCTX_IDXBUF);
+         pipe_resource_reference(&upload, NULL);
+         return;
+      }
+      nv30_prim_space(push, DIV_ROUND_UP(count, 256));
       BEGIN_NV04(push, NV30_3D(VERTEX_BEGIN_END), 1);
       PUSH_DATA (push, prim);
       while (count) {
