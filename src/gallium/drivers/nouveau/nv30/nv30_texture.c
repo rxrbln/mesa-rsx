@@ -309,6 +309,19 @@ nv30_sampler_view_create(struct pipe_context *pipe, struct pipe_resource *pt,
       so->fmt |= 0x00010000;
    }
 
+   /* the RSX faults (STATE_INVALID) on the A8L8/A16L16 depth aliases */
+   if (eng3d->oclass >= NV40_3D_CLASS && nv30_context(pipe)->screen->base.drm->rsx &&
+       (fmt->nv40 == NV40_3D_TEX_FORMAT_FORMAT_Z16 || fmt->nv40 == NV40_3D_TEX_FORMAT_FORMAT_Z24)) {
+      /* Z24 as A8R8G8B8: a = depth 23:16, r = 15:8, g = 7:0, b = stencil;
+       * Z16 as X16: the value in g; the identity remap (the R16 one faults),
+       * the fragment program takes the depth and applies the view's swizzle
+       */
+      so->depth_z16 = fmt->nv40 == NV40_3D_TEX_FORMAT_FORMAT_Z16;
+      so->depth_fmt = so->depth_z16 ? NV40_3D_TEX_FORMAT_FORMAT_A16 :
+                                      NV40_3D_TEX_FORMAT_FORMAT_A8R8G8B8;
+      so->depth_swz = 0x0000aae4;
+   }
+
    so->base_lod = so->pipe.u.tex.first_level << 8;
    so->high_lod = MIN2(pt->last_level, so->pipe.u.tex.last_level) << 8;
    return &so->pipe;

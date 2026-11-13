@@ -448,7 +448,7 @@ static struct state_validate hwtnl_validate_list[] = {
     { nv30_validate_viewport,      NV30_NEW_VIEWPORT },
     { nv30_validate_clip,          NV30_NEW_CLIP | NV30_NEW_RASTERIZER },
     { nv30_fragprog_validate,      NV30_NEW_FRAGPROG | NV30_NEW_FRAGCONST | NV30_NEW_FRAMEBUFFER |
-                                   NV30_NEW_RASTERIZER },
+                                   NV30_NEW_RASTERIZER | NV30_NEW_FRAGTEX },
     { nv30_vertprog_validate,      NV30_NEW_VERTPROG | NV30_NEW_VERTCONST |
                                    NV30_NEW_FRAGPROG | NV30_NEW_RASTERIZER },
     { nv30_validate_fragment,      NV30_NEW_FRAMEBUFFER | NV30_NEW_FRAGPROG },
@@ -481,7 +481,7 @@ static struct state_validate swtnl_validate_list[] = {
     { nv30_validate_stipple,       NV30_NEW_STIPPLE },
     { nv30_validate_scissor,       NV30_NEW_SCISSOR | NV30_NEW_RASTERIZER },
     { nv30_fragprog_validate,      NV30_NEW_FRAGPROG | NV30_NEW_FRAGCONST | NV30_NEW_FRAMEBUFFER |
-                                   NV30_NEW_RASTERIZER },
+                                   NV30_NEW_RASTERIZER | NV30_NEW_FRAGTEX },
     { nv30_validate_fragment,      NV30_NEW_FRAMEBUFFER | NV30_NEW_FRAGPROG },
     { nv30_fragtex_validate,       NV30_NEW_FRAGTEX },
     {}

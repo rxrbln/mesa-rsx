@@ -61,10 +61,23 @@ struct nv30_sampler_view {
    /* 4.8 */
    unsigned base_lod;
    unsigned high_lod;
+   /* the RSX reads no depth value from a depth format without comparison:
+    * Z16 as X16, Z24 as A8R8G8B8 bytes the fragment program combines
+    */
+   unsigned depth_fmt;
+   unsigned depth_swz;
+   bool depth_z16;
    /* RGBA32F copy for the vertex texture units, which fetch nothing else */
    struct pipe_sampler_view *vtx_view;
    unsigned vtx_serial;
 };
+
+/* a depth view sampled for its values, not compared */
+static inline bool
+nv30_fragtex_depth_read(const struct nv30_sampler_view *sv, const struct nv30_sampler_state *ss)
+{
+   return sv && ss && sv->depth_fmt && ss->pipe.compare_mode != PIPE_TEX_COMPARE_R_TO_TEXTURE;
+}
 
 struct nv30_shader_reloc {
    unsigned location;
@@ -118,8 +131,15 @@ enum nv30_rt_remap {
    NV30_RT_REMAP_G8B8,
 };
 
-#define NV30_FRAGPROG_KEY_PCOORD_FLIP 4
-#define NV30_FRAGPROG_KEY_BROADCAST   8
+/* what a fragment program variant is translated for */
+struct nv30_fragprog_key {
+   unsigned rt_remap;		/* B8/G8B8 render targets (nv30_rt_remap) */
+   bool pcoord_flip;		/* point coordinates from the lower left */
+   bool color_broadcast;	/* color 0 to all of several render targets */
+   uint32_t depth_read;		/* units sampling depth values (Z24 as bytes) */
+   uint32_t depth_z16;		/* of them Z16 (as X16) */
+   uint16_t depth_swz[PIPE_MAX_SAMPLERS];	/* their view swizzles */
+};
 
 /* translated code of a fragment program variant */
 struct nv30_fragprog_code {
@@ -160,13 +180,16 @@ struct nv30_fragprog {
    uint32_t texcoords;
    uint32_t rt_enable;
 
-   /* code per variant (nv30_fragprog_key): B8/G8B8 render targets
-    * (nv30_rt_remap), point coordinates from the lower left, color 0 to all
-    * of several render targets; the current one lives in the fields above */
-   unsigned rt_remap;
-   bool pcoord_flip;
-   bool color_broadcast;
-   struct nv30_fragprog_code variant[16];
+   /* the code of the current key lives in the fields above, the
+    * other translated variants in the list
+    */
+   struct nv30_fragprog_key key;
+   struct util_dynarray variants;	/* struct nv30_fragprog_variant */
+};
+
+struct nv30_fragprog_variant {
+   struct nv30_fragprog_key key;
+   struct nv30_fragprog_code code;
 };
 
 struct nv30_vertex_element {

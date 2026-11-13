@@ -242,6 +242,53 @@ nvfx_fp_emit(struct nvfx_fpc *fpc, struct nvfx_insn insn)
    nvfx_insn((s), NVFX_FP_OP_OPCODE_##o, (u), \
                    (d), (m), (s0), none, none)
 
+/* the RSX samples a Z24 depth view as its bytes (a = depth 23:16, r = 15:8,
+ * g = 7:0), Z16 as X16 (the value in g): take the depth, apply the view's
+ * swizzle (nv30_fragprog_key)
+ */
+static void
+nvfx_fp_emit_tex(struct nvfx_fpc *fpc, struct nvfx_insn insn)
+{
+   const struct nvfx_src none = nvfx_src(nvfx_reg(NVFXSR_NONE, 0));
+   const float k = 255.0f / 16777215.0f;
+   const struct nvfx_reg dst = insn.dst;
+   const unsigned mask = insn.mask, sat = insn.sat;
+   struct nvfx_src t, d, e;
+   float sel[4], one[4];
+   unsigned swizzle, c;
+
+   if (insn.unit < 0 || !(fpc->fp->key.depth_read & (1u << insn.unit))) {
+      nvfx_fp_emit(fpc, insn);
+      return;
+   }
+
+   t = nvfx_src(temp(fpc));
+   insn.dst = t.reg;
+   insn.mask = NVFX_FP_MASK_ALL;
+   insn.sat = 0;
+   nvfx_fp_emit(fpc, insn);
+   d = nvfx_src(temp(fpc));
+   if (fpc->fp->key.depth_z16 & (1u << insn.unit))
+      d = swz(t, Y, Y, Y, Y);
+   else
+      nvfx_fp_emit(fpc, arith(0, DP3, d.reg, NVFX_FP_MASK_X, swz(t, W, X, Y, Y),
+                              nvfx_src(nvfx_fp_imm(fpc, 65536.0f * k, 256.0f * k, k, 0)), none));
+
+   /* depth is the format's x, y and z read 0, w 1 */
+   swizzle = fpc->fp->key.depth_swz[insn.unit];
+   for (c = 0; c < 4; c++) {
+      const unsigned s = (swizzle >> (3 * c)) & 7;
+
+      sel[c] = s == PIPE_SWIZZLE_X;
+      one[c] = s == PIPE_SWIZZLE_W || s == PIPE_SWIZZLE_1;
+   }
+   e = nvfx_src(temp(fpc));
+   nvfx_fp_emit(fpc, arith(0, MOV, e.reg, NVFX_FP_MASK_ALL,
+                           nvfx_src(nvfx_fp_imm(fpc, one[0], one[1], one[2], one[3])), none, none));
+   nvfx_fp_emit(fpc, arith(sat, MAD, dst, mask, swz(d, X, X, X, X),
+                           nvfx_src(nvfx_fp_imm(fpc, sel[0], sel[1], sel[2], sel[3])), e));
+}
+
 /* IF src.x != 0, as TGSI specifies */
 static void
 nv40_fp_if(struct nvfx_fpc *fpc, struct nvfx_src src)
@@ -715,7 +762,7 @@ nvfx_fragprog_parse_instruction(struct nvfx_fpc *fpc,
       NOUVEAU_ERR("SSG should have been lowered.\n");
       break;
    case TGSI_OPCODE_TEX:
-      nvfx_fp_emit(fpc, tex(sat, TEX, unit, dst, mask, src[0], none, none));
+      nvfx_fp_emit_tex(fpc, tex(sat, TEX, unit, dst, mask, src[0], none, none));
       break;
    case TGSI_OPCODE_TRUNC:
       tmp = nvfx_src(temp(fpc));
@@ -734,22 +781,22 @@ nvfx_fragprog_parse_instruction(struct nvfx_fpc *fpc,
     * rpcs3 decodes them), give it in both
     */
    case TGSI_OPCODE_TXB:
-      nvfx_fp_emit(fpc, nvfx_insn(sat, NVFX_FP_OP_OPCODE_TXB, unit, dst, mask, src[0],
+      nvfx_fp_emit_tex(fpc, nvfx_insn(sat, NVFX_FP_OP_OPCODE_TXB, unit, dst, mask, src[0],
                                   swz(src[0], W, W, W, W), none));
       break;
    case TGSI_OPCODE_TXL:
       if(fpc->is_nv4x)
-         nvfx_fp_emit(fpc, nvfx_insn(sat, NVFX_FP_OP_OPCODE_TXL_NV40, unit, dst, mask, src[0],
+         nvfx_fp_emit_tex(fpc, nvfx_insn(sat, NVFX_FP_OP_OPCODE_TXL_NV40, unit, dst, mask, src[0],
                                      swz(src[0], W, W, W, W), none));
       else /* unsupported on nv30, use TEX and hope they like it */
-         nvfx_fp_emit(fpc, tex(sat, TEX, unit, dst, mask, src[0], none, none));
+         nvfx_fp_emit_tex(fpc, tex(sat, TEX, unit, dst, mask, src[0], none, none));
       break;
    case TGSI_OPCODE_TXP:
-      nvfx_fp_emit(fpc, tex(sat, TXP, unit, dst, mask, src[0], none, none));
+      nvfx_fp_emit_tex(fpc, tex(sat, TXP, unit, dst, mask, src[0], none, none));
       break;
    case TGSI_OPCODE_TXD:
       /* NV_fragment_program TXD: coordinate, d/dx, d/dy */
-      nvfx_fp_emit(fpc, nvfx_insn(sat, NVFX_FP_OP_OPCODE_TXD, unit, dst, mask, src[0], src[1], src[2]));
+      nvfx_fp_emit_tex(fpc, nvfx_insn(sat, NVFX_FP_OP_OPCODE_TXD, unit, dst, mask, src[0], src[1], src[2]));
       break;
 
    case TGSI_OPCODE_IF:
@@ -1048,7 +1095,7 @@ nvfx_fragprog_prepare(struct nvfx_fpc *fpc)
    }
 
    /* lower left origin: the program reads (s, 1 - t) */
-   if (fpc->fp->pcoord_flip && fpc->pcoord_input >= 0) {
+   if (fpc->fp->key.pcoord_flip && fpc->pcoord_input >= 0) {
       const struct nvfx_src none = nvfx_src(nvfx_reg(NVFXSR_NONE, 0));
       struct nvfx_src in = nvfx_src(fpc->r_input[fpc->pcoord_input]);
       struct nvfx_reg t = temp(fpc);
@@ -1128,7 +1175,7 @@ _nvfx_fragprog_translate(uint16_t oclass, struct nv30_fragprog *fp, struct util_
    util_dynarray_append(&insns, fp->insn_len);
 
    /* after the branch target of the end: color 0 to the other render targets */
-   if (fp->color_broadcast) {
+   if (fp->key.color_broadcast) {
       const struct nvfx_src none = nvfx_src(nvfx_reg(NVFXSR_NONE, 0));
       /* result hw is written as half register 2 * hw */
       struct nvfx_src res = nvfx_src(nvfx_reg(NVFXSR_OUTPUT, 0));
@@ -1141,9 +1188,9 @@ _nvfx_fragprog_translate(uint16_t oclass, struct nv30_fragprog *fp, struct util_
 
    /* B8 stores blue, G8B8 green and blue (in memory order), from red and
     * red, green */
-   if (fp->rt_remap) {
+   if (fp->key.rt_remap) {
       const struct nvfx_src none = nvfx_src(nvfx_reg(NVFXSR_NONE, 0));
-      const bool g8b8 = fp->rt_remap == NV30_RT_REMAP_G8B8;
+      const bool g8b8 = fp->key.rt_remap == NV30_RT_REMAP_G8B8;
 
       u_foreach_bit(hw, fpc->color_outputs) {
          /* result hw is written as half register 2 * hw */

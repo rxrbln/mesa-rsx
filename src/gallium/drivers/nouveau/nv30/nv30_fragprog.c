@@ -64,44 +64,46 @@ nv30_fragprog_upload(struct nv30_context *nv30)
       nouveau_buffer_migrate(nv, nv04_resource(fp->buffer), NOUVEAU_BO_VRAM);
 }
 
-static unsigned
-nv30_fragprog_cur_key(const struct nv30_fragprog *fp)
-{
-   return fp->rt_remap | (fp->pcoord_flip ? NV30_FRAGPROG_KEY_PCOORD_FLIP : 0) |
-          (fp->color_broadcast ? NV30_FRAGPROG_KEY_BROADCAST : 0);
-}
-
-/* store the current code as its variant, load the one of @key */
+/* store the current code as a variant, make the one of @key current */
 static void
-nv30_fragprog_select_variant(struct nv30_fragprog *fp, unsigned key)
+nv30_fragprog_select_variant(struct nv30_fragprog *fp, const struct nv30_fragprog_key *key)
 {
-   struct nv30_fragprog_code *cur = &fp->variant[nv30_fragprog_cur_key(fp)];
-   const struct nv30_fragprog_code *want = &fp->variant[key];
-
-   *cur = (struct nv30_fragprog_code){
-      fp->translated, fp->insn, fp->insn_len, { 0 }, fp->consts, fp->nr_consts,
-      fp->buffer, fp->vp_or, fp->fp_control, fp->point_sprite_control,
-      fp->coord_conventions, fp->texcoords, fp->rt_enable,
+   struct nv30_fragprog_variant cur = {
+      fp->key, {
+         fp->translated, fp->insn, fp->insn_len, { 0 }, fp->consts, fp->nr_consts,
+         fp->buffer, fp->vp_or, fp->fp_control, fp->point_sprite_control,
+         fp->coord_conventions, fp->texcoords, fp->rt_enable,
+      },
    };
-   memcpy(cur->texcoord, fp->texcoord, sizeof(cur->texcoord));
+   struct nv30_fragprog_code want = { 0 };
+   bool found = false;
 
-   fp->translated = want->translated;
-   fp->insn = want->insn;
-   fp->insn_len = want->insn_len;
-   memcpy(fp->texcoord, want->texcoord, sizeof(fp->texcoord));
-   fp->consts = want->consts;
-   fp->nr_consts = want->nr_consts;
-   fp->buffer = want->buffer;
-   fp->vp_or = want->vp_or;
-   fp->fp_control = want->fp_control;
-   fp->point_sprite_control = want->point_sprite_control;
-   fp->coord_conventions = want->coord_conventions;
-   fp->texcoords = want->texcoords;
-   fp->rt_enable = want->rt_enable;
-   memset(&fp->variant[key], 0, sizeof(fp->variant[key]));
-   fp->rt_remap = key & ~(NV30_FRAGPROG_KEY_PCOORD_FLIP | NV30_FRAGPROG_KEY_BROADCAST);
-   fp->pcoord_flip = key & NV30_FRAGPROG_KEY_PCOORD_FLIP;
-   fp->color_broadcast = key & NV30_FRAGPROG_KEY_BROADCAST;
+   memcpy(cur.code.texcoord, fp->texcoord, sizeof(cur.code.texcoord));
+   util_dynarray_foreach(&fp->variants, struct nv30_fragprog_variant, v) {
+      if (!memcmp(&v->key, key, sizeof(*key))) {
+         want = v->code;
+         *v = cur;
+         found = true;
+         break;
+      }
+   }
+   if (!found)
+      util_dynarray_append(&fp->variants, cur);
+
+   fp->translated = want.translated;
+   fp->insn = want.insn;
+   fp->insn_len = want.insn_len;
+   memcpy(fp->texcoord, want.texcoord, sizeof(fp->texcoord));
+   fp->consts = want.consts;
+   fp->nr_consts = want.nr_consts;
+   fp->buffer = want.buffer;
+   fp->vp_or = want.vp_or;
+   fp->fp_control = want.fp_control;
+   fp->point_sprite_control = want.point_sprite_control;
+   fp->coord_conventions = want.coord_conventions;
+   fp->texcoords = want.texcoords;
+   fp->rt_enable = want.rt_enable;
+   fp->key = *key;
 }
 
 /* B8 and G8B8 surfaces (R8, R8G8) store the shader's blue (and green) */
@@ -123,20 +125,34 @@ nv30_rt_remap(struct nv30_context *nv30)
 }
 
 /* the hardware generates point coordinates from the upper left only */
-static unsigned
-nv30_fragprog_key(struct nv30_context *nv30, const struct nv30_fragprog *fp)
+static void
+nv30_fragprog_key(struct nv30_context *nv30, const struct nv30_fragprog *fp,
+                  struct nv30_fragprog_key *key)
 {
    const struct pipe_rasterizer_state *rast = nv30->rast ? &nv30->rast->pipe : NULL;
-   bool flip = rast && rast->point_quad_rasterization &&
-               rast->sprite_coord_mode == PIPE_SPRITE_COORD_LOWER_LEFT;
+   unsigned unit;
+
+   memset(key, 0, sizeof(*key));
+   key->rt_remap = nv30_rt_remap(nv30);
+   key->pcoord_flip = rast && rast->point_quad_rasterization &&
+                      rast->sprite_coord_mode == PIPE_SPRITE_COORD_LOWER_LEFT;
    /* the RSX with GCM's render target modes only: several targets are MRT,
     * color 0 is copied (NV40 broadcasts without the MRT bit)
     */
-   bool broadcast = nv30->screen->base.drm->rsx && nv30->framebuffer.nr_cbufs > 1 &&
-                    fp->info.properties[TGSI_PROPERTY_FS_COLOR0_WRITES_ALL_CBUFS];
+   key->color_broadcast = nv30->screen->base.drm->rsx && nv30->framebuffer.nr_cbufs > 1 &&
+                          fp->info.properties[TGSI_PROPERTY_FS_COLOR0_WRITES_ALL_CBUFS];
 
-   return nv30_rt_remap(nv30) | (flip ? NV30_FRAGPROG_KEY_PCOORD_FLIP : 0) |
-          (broadcast ? NV30_FRAGPROG_KEY_BROADCAST : 0);
+   for (unit = 0; unit < nv30->fragprog.num_textures; unit++) {
+      const struct nv30_sampler_view *sv = (void *)nv30->fragprog.textures[unit];
+
+      if (unit < nv30->fragprog.num_samplers &&
+          nv30_fragtex_depth_read(sv, nv30->fragprog.samplers[unit])) {
+         key->depth_read |= 1u << unit;
+         key->depth_z16 |= sv->depth_z16 << unit;
+         key->depth_swz[unit] = sv->pipe.swizzle_r | sv->pipe.swizzle_g << 3 |
+                                sv->pipe.swizzle_b << 6 | sv->pipe.swizzle_a << 9;
+      }
+   }
 }
 
 void
@@ -145,6 +161,7 @@ nv30_fragprog_validate(struct nv30_context *nv30)
    struct nouveau_pushbuf *push = nv30->base.pushbuf;
    struct nouveau_object *eng3d = nv30->screen->eng3d;
    struct nv30_fragprog *fp = nv30->fragprog.program;
+   struct nv30_fragprog_key key;
    bool upload = false;
    int i;
 
@@ -152,8 +169,9 @@ nv30_fragprog_validate(struct nv30_context *nv30)
    if (!fp)
       return;
 
-   if (nv30_fragprog_cur_key(fp) != nv30_fragprog_key(nv30, fp)) {
-      nv30_fragprog_select_variant(fp, nv30_fragprog_key(nv30, fp));
+   nv30_fragprog_key(nv30, fp, &key);
+   if (memcmp(&fp->key, &key, sizeof(key))) {
+      nv30_fragprog_select_variant(fp, &key);
       nv30->state.fragprog = NULL;
    }
 
@@ -236,6 +254,7 @@ nv30_fp_state_create(struct pipe_context *pipe,
    }
 
    tgsi_scan_shader(fp->pipe.tokens, &fp->info);
+   util_dynarray_init(&fp->variants, NULL);
 
    // unfortunetly currently nv30 is switching between using hwtcl/swtcl during rendering
    // this is hack for being able to use shader-db with drm-shim
@@ -251,11 +270,12 @@ nv30_fp_state_delete(struct pipe_context *pipe, void *hwcso)
    struct nv30_fragprog *fp = hwcso;
 
    pipe_resource_reference(&fp->buffer, NULL);
-   for (unsigned i = 0; i < ARRAY_SIZE(fp->variant); i++) {
-      pipe_resource_reference(&fp->variant[i].buffer, NULL);
-      FREE(fp->variant[i].insn);
-      FREE(fp->variant[i].consts);
+   util_dynarray_foreach(&fp->variants, struct nv30_fragprog_variant, v) {
+      pipe_resource_reference(&v->code.buffer, NULL);
+      FREE(v->code.insn);
+      FREE(v->code.consts);
    }
+   util_dynarray_fini(&fp->variants);
 
    if (fp->draw)
       draw_delete_fragment_shader(nv30_context(pipe)->draw, fp->draw);

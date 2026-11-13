@@ -96,6 +96,13 @@ nv30_fragtex_validate(struct nv30_context *nv30)
              * z16/z24 texture formats to be had, we have to suffer and lose
              * some precision to handle this case.
              */
+            if (nv30_fragtex_depth_read(sv, ss)) {
+               format |= sv->depth_fmt;
+               /* bytes of a Z24 word do not interpolate */
+               if (!sv->depth_z16)
+                  filter = (filter & ~(NV30_3D_TEX_FILTER_MIN__MASK | NV30_3D_TEX_FILTER_MAG__MASK)) |
+                           NV30_3D_TEX_FILTER_MIN_NEAREST | NV30_3D_TEX_FILTER_MAG_NEAREST;
+            } else
             if (ss->pipe.compare_mode != PIPE_TEX_COMPARE_R_TO_TEXTURE) {
                if (fmt->nv40 == NV40_3D_TEX_FORMAT_FORMAT_Z16)
                   format |= NV40_3D_TEX_FORMAT_FORMAT_A8L8;
@@ -156,7 +163,8 @@ nv30_fragtex_validate(struct nv30_context *nv30)
                           NV30_3D_TEX_FORMAT_DMA1);
          PUSH_DATA (push, sv->wrap | (ss->wrap & sv->wrap_mask));
          PUSH_DATA (push, enable);
-         PUSH_DATA (push, nv30_fragtex_swizzle(sv, ss));
+         PUSH_DATA (push, nv30_fragtex_depth_read(sv, ss) ? sv->depth_swz :
+                                                            nv30_fragtex_swizzle(sv, ss));
          PUSH_DATA (push, filter);
          PUSH_DATA (push, sv->npot_size0);
          PUSH_DATA (push, ss->bcol);
