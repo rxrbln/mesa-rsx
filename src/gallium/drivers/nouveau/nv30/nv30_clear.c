@@ -112,12 +112,14 @@ nv30_clear(struct pipe_context *pipe, unsigned buffers,
    if (!nv30_render_condition_passes(nv30))
       return;
 
-   /* CLEAR_SURFACE takes no float color, the RSX raises STATE_INVALID: draw */
-   for (i = 0; nv30->screen->base.drm->rsx && (buffers & PIPE_CLEAR_COLOR) && i < fb->nr_cbufs; i++) {
+   /* CLEAR_SURFACE takes no float color: the RSX raises STATE_INVALID, the
+    * G70 writes zero or garbage; draw (float targets are NV40 class only)
+    */
+   for (i = 0; (buffers & PIPE_CLEAR_COLOR) && i < fb->nr_cbufs; i++) {
       if (fb->cbufs[i].texture && util_format_is_float(fb->cbufs[i].format))
          break;
    }
-   if (nv30->screen->base.drm->rsx && (buffers & PIPE_CLEAR_COLOR) && i < fb->nr_cbufs) {
+   if ((buffers & PIPE_CLEAR_COLOR) && i < fb->nr_cbufs) {
       unsigned minx = 0, miny = 0, maxx = fb->width, maxy = fb->height;
 
       if (scissor_state) {
@@ -236,7 +238,7 @@ nv30_clear_render_target(struct pipe_context *pipe, struct pipe_surface *ps,
    if (render_condition_enabled && !nv30_render_condition_passes(nv30))
       return;
 
-   if (nv30->screen->base.drm->rsx && util_format_is_float(ps->format)) {
+   if (util_format_is_float(ps->format)) {
       nv30_blitter_save(nv30);
       util_blitter_clear_render_target(nv30->blitter, ps, color, x, y, w, h);
       return;

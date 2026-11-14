@@ -502,7 +502,8 @@ nv30_miptree_transfer_unmap(struct pipe_context *pipe,
    FREE(tx);
 }
 
-/* RSX render target formats that must be linear (see nv30_miptree_create);
+/* NV40 class (G70, RSX) render target formats that must be linear (see
+ * nv30_miptree_layout);
  * the state tracker renders into textures without the render target bind
  * too: luminance and intensity uploads as red
  */
@@ -549,7 +550,8 @@ nv30_miptree_layout(struct pipe_screen *pscreen, struct nv30_miptree *mt, bool l
    if (linear ||
        (pt->target == PIPE_TEXTURE_RECT) ||
        (pt->bind & PIPE_BIND_SCANOUT) ||
-       (nv30_screen(pscreen)->base.drm->rsx && nv30_miptree_linear_rt(pscreen, pt->format)) ||
+       (nv30_screen(pscreen)->eng3d->oclass >= NV40_3D_CLASS &&
+        nv30_miptree_linear_rt(pscreen, pt->format)) ||
        (nv30_screen(pscreen)->base.drm->rsx && pt->target == PIPE_TEXTURE_3D &&
         (pt->bind & PIPE_BIND_RENDER_TARGET)) ||
        ((pt->bind & (PIPE_BIND_RENDER_TARGET | PIPE_BIND_DEPTH_STENCIL)) &&

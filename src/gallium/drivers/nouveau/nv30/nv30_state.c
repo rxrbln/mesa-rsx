@@ -384,10 +384,10 @@ nv30_set_framebuffer_state(struct pipe_context *pipe,
        struct nv30_miptree *color_mt = nv30_miptree(fb->cbufs[0].texture);
        struct nv30_miptree *zeta_mt = nv30_miptree(fb->zsbuf.texture);
 
-       /* RSX: a swizzled depth buffer with a linear color buffer (a window
-        * of power of two size) is made linear
+       /* NV40 class: a swizzled depth buffer with a linear color buffer (a
+        * window of power of two size, a float target) is made linear
         */
-       if (nv30->screen->base.drm->rsx && !color_mt->swizzled && zeta_mt->swizzled)
+       if (nv30->screen->eng3d->oclass >= NV40_3D_CLASS && !color_mt->swizzled && zeta_mt->swizzled)
           nv30_miptree_relayout_linear(nv30, fb->zsbuf.texture);
 
        if (color_mt->swizzled != zeta_mt->swizzled ||

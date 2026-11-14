@@ -125,14 +125,14 @@ nv30_rt_remap(struct nv30_context *nv30)
    }
 }
 
-/* an RSX FP32 color surface */
+/* an FP32 color surface (NV40 class only) */
 static bool
 nv30_rt_fp32(struct nv30_context *nv30)
 {
    const struct pipe_framebuffer_state *fb = &nv30->framebuffer;
    unsigned hw;
 
-   if (!nv30->screen->base.drm->rsx || !fb->nr_cbufs || !fb->cbufs[0].texture)
+   if (!fb->nr_cbufs || !fb->cbufs[0].texture)
       return false;
    hw = nv30_format(&nv30->screen->base.base, fb->cbufs[0].format)->hw;
    return hw == NV30_3D_RT_FORMAT_COLOR_A32B32G32R32_FLOAT ||
