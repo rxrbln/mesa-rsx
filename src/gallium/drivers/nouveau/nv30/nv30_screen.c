@@ -348,7 +348,8 @@ nv30_screen_is_format_supported(struct pipe_screen *pscreen,
                                 unsigned storage_sample_count,
                                 unsigned bindings)
 {
-   if (sample_count > nv30_screen(pscreen)->max_sample_count)
+   /* sample counts 0 and 1 are both single sampled */
+   if (MAX2(1, sample_count) > MAX2(1, nv30_screen(pscreen)->max_sample_count))
       return false;
 
    if (!(0x00000017 & (1 << sample_count)))
