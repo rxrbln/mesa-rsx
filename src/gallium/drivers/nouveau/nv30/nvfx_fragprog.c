@@ -456,8 +456,8 @@ static void
 nv40_fp_rep_end(struct nvfx_fpc *fpc, unsigned rep)
 {
    uint32_t *hw = &fpc->fp->insn[rep];
-   /* the RSX ends the loop at the next instruction, after an inline constant */
-   hw[3] = fpc->fp->rsx ? fpc->fp->insn_len : fpc->inst_offset + 4;
+   /* the loop ends at the next instruction, after an inline constant */
+   hw[3] = fpc->fp->insn_len;
    fpc->loop_end = fpc->fp->insn_len;
 }
 
@@ -934,8 +934,8 @@ nvfx_fragprog_parse_instruction(struct nvfx_fpc *fpc,
 
       if(!fpc->is_nv4x)
          goto nv3x_cflow;
-      /* a REP repeats at most 255 times: on the RSX a pair while the nesting allows */
-      if (fpc->fp->rsx && 2 * fpc->loop_depth <= NV40_FP_MAX_LOOP_DEPTH &&
+      /* a REP repeats at most 255 times: a pair while the nesting allows */
+      if (2 * fpc->loop_depth <= NV40_FP_MAX_LOOP_DEPTH &&
           hold_temp(fpc, &loop.flag)) {
          nvfx_fp_emit(fpc, arith(0, MOV, loop.flag, NVFX_FP_MASK_X,
                                  nvfx_src(nvfx_fp_imm(fpc, 0, 0, 0, 0)), none, none));
@@ -1387,7 +1387,7 @@ _nvfx_fragprog_translate(uint16_t oclass, struct nv30_fragprog *fp, struct util_
       fp->fp_control |= NV40_3D_FP_CONTROL_FP32_EXPORTS;
 
    /* Terminate final instruction, not the last one of a loop body ending the program */
-   if(fp->insn && (!fp->rsx || fpc->loop_end != fp->insn_len))
+   if(fp->insn && fpc->loop_end != fp->insn_len)
       fp->insn[fpc->inst_offset] |= 0x00000001;
 
    /* Append NOP + END instruction for branches to the end of the program */
