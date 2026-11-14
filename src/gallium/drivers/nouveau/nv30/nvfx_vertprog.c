@@ -149,7 +149,8 @@ emit_src(struct nvfx_vpc *vpc, uint32_t *hw,
    case NVFXSR_CONST:
       sr |= (NVFX_VP(SRC_REG_TYPE_CONST) <<
              NVFX_VP(SRC_REG_TYPE_SHIFT));
-      if (src.reg.index < 256 && src.reg.index >= -256) {
+      /* all program constants (NV40: 468) relocate, 512 + i are the user clip planes */
+      if (src.reg.index < 512 && src.reg.index >= -256) {
          reloc.location = vp->nr_insns - 1;
          reloc.target = src.reg.index;
          util_dynarray_append(&vp->const_relocs, reloc);

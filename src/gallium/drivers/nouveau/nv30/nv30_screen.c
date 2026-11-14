@@ -557,8 +557,11 @@ nv30_screen_emit_init(struct nv30_screen *screen, struct nouveau_pushbuf *push)
 
       BEGIN_NV04(push, SUBC_3D(0x1ef8), 1);
       PUSH_DATA (push, 0x0020ffff);
+      /* indexed constant reads within 0xd4-0x1d3 (max << 16 | min); the RSX
+       * vertex programs index all 468 (uniform arrays at any heap slot)
+       */
       BEGIN_NV04(push, SUBC_3D(0x1d64), 1);
-      PUSH_DATA (push, 0x01d300d4);
+      PUSH_DATA (push, screen->base.drm->rsx ? 0x01d30000 : 0x01d300d4);
 
       BEGIN_NV04(push, NV40_3D(MIPMAP_ROUNDING), 1);
       PUSH_DATA (push, NV40_3D_MIPMAP_ROUNDING_MODE_DOWN);
