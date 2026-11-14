@@ -28,6 +28,7 @@
 #include "util/format/u_format.h"
 #include "util/format/u_format_s3tc.h"
 #include "util/u_screen.h"
+#include "util/os_time.h"
 
 #include "nv_object.xml.h"
 #include "nv_m2mf.xml.h"
@@ -603,6 +604,38 @@ nv30_screen_destroy(struct pipe_screen *pscreen)
    FREE(screen);
 }
 
+/* GETPARAM PTIMER_TIME of ps3rsx is the CPU clock, not the report timer:
+ * take the CPU to GPU time offset from a timestamp report
+ */
+static void
+nv30_screen_timestamp_calibrate(struct nv30_screen *screen)
+{
+   struct nouveau_pushbuf *push = screen->base.pushbuf;
+   struct nv04_notify *query = screen->query->data;
+   struct nouveau_heap *hw = NULL;
+   volatile uint32_t *ntfy;
+   int64_t start, cpu, end;
+
+   if (nouveau_heap_alloc(screen->query_heap, 32, NULL, &hw))
+      return;
+   ntfy = (volatile uint32_t *)((char *)screen->notify->map + query->offset + hw->start);
+   ntfy[3] = 0x01000000;
+
+   BEGIN_NV04(push, NV30_3D(QUERY_GET), 1);
+   PUSH_DATA (push, (1 << 24) | (screen->query_offset + hw->start));
+   /* the CPU time before the report: GetInteger64 never trails a query */
+   start = os_time_get_nano();
+   PUSH_KICK (push);
+
+   cpu = start;
+   end = start + 100000000;
+   while ((ntfy[3] & 0xff000000) && cpu < end)
+      cpu = os_time_get_nano();
+   if (!(ntfy[3] & 0xff000000))
+      screen->base.cpu_gpu_time_delta = *(volatile uint64_t *)&ntfy[0] - start;
+   nouveau_heap_free(&hw);
+}
+
 #define FAIL_SCREEN_INIT(str, err)                    \
    do {                                               \
       NOUVEAU_ERR(str, err);                          \
@@ -812,6 +845,9 @@ nv30_screen_create(struct nouveau_device *dev)
 
    nv30_screen_emit_init(screen, push);
    PUSH_KICK (push);
+
+   if (screen->base.drm->rsx)
+      nv30_screen_timestamp_calibrate(screen);
 
    return &screen->base;
 }
