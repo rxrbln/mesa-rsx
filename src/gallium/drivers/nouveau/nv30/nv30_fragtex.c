@@ -71,7 +71,7 @@ nv30_fragtex_depth_border(const struct nv30_sampler_view *sv, const struct nv30_
 /* the RSX passes the border color through the remap and sRGB decoding:
  * each channel goes to the component the format reads it from
  * (nv30_sampler_view::bcol_src), float formats take red and blue the other
- * way round
+ * way round, signed formats the bytes biased (0 for -1, 255 for 1)
  */
 static uint32_t
 nv30_fragtex_border(const struct nv30_sampler_view *sv, const struct nv30_sampler_state *ss)
@@ -89,6 +89,8 @@ nv30_fragtex_border(const struct nv30_sampler_view *sv, const struct nv30_sample
       c = ss->pipe.border_color.f[ch];
       if (ch < 3 && util_format_is_srgb(sv->pipe.format))
          c = util_format_linear_to_srgb_float(c);
+      if (util_format_is_snorm(sv->pipe.format))
+         c = (CLAMP(c, -1.0f, 1.0f) + 1.0f) * 0.5f;
       bcol |= (uint32_t)float_to_ubyte(c) << shift[k];
    }
    if (util_format_is_float(sv->pipe.format))
