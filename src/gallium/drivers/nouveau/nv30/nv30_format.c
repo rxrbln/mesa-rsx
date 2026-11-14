@@ -81,7 +81,13 @@ nv30_format_info_table[PIPE_FORMAT_COUNT] = {
    _(BGRX8888_SRGB       , S___),
    _(BGRA8888_UNORM      , SD__),
    _(BGRA8888_SRGB       , S___),
+#if UTIL_ARCH_BIG_ENDIAN
+   /* = ABGR8888_UNORM: GL_RGBA/GL_UNSIGNED_BYTE data sampled as it is */
+   _(R8G8B8A8_UNORM      , S_V_),
+#else
    _(R8G8B8A8_UNORM      , __V_),
+   _(ABGR8888_UNORM      , S___),
+#endif
    _(RGBA8888_SNORM      , S___),
    _(ABGR8888_SNORM      , S___),
    _(DXT1_RGB            , S___),
@@ -229,6 +235,7 @@ nv30_texfmt_table[PIPE_FORMAT_COUNT] = {
    _(BGRX8888_SRGB     , A8R8G8B8, 0, C, C, C, 1, 2, 1, 0, x, SRGB, ____),
    _(BGRA8888_UNORM    , A8R8G8B8, 0, C, C, C, C, 2, 1, 0, 3, NONE, ____),
    _(BGRA8888_SRGB     , A8R8G8B8, 0, C, C, C, C, 2, 1, 0, 3, SRGB, ____),
+   _(ABGR8888_UNORM    , A8R8G8B8, 0, C, C, C, C, 3, 2, 1, 0, NONE, ____),
    _(RGBA8888_SNORM    , A8R8G8B8, 0, C, C, C, C, 0, 1, 2, 3, NONE, SSSS),
    _(ABGR8888_SNORM    , A8R8G8B8, 0, C, C, C, C, 3, 2, 1, 0, NONE, SSSS),
    _(DXT1_RGB          , DXT1    , 0, C, C, C, 1, 2, 1, 0, x, NONE, ____),
