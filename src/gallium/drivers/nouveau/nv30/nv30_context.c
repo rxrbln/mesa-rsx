@@ -247,9 +247,9 @@ nv30_context_create(struct pipe_screen *pscreen, void *priv, unsigned ctxflags)
     */
    if (screen->eng3d->oclass < NV40_3D_CLASS)
       nv30->config.filter = 0x00000004;
-   else if (!screen->base.drm->rsx)
-      nv30->config.filter = 0x00002dc4;
-   /* the RSX blends trilinear levels wrong with the trilinear optimization 4 */
+   /* NV40 class (G70, RSX) blends trilinear levels wrong with the binary
+    * driver's trilinear optimization 4 (0x2dc4)
+    */
    else
       nv30->config.filter = 0x00002dc0;
 
