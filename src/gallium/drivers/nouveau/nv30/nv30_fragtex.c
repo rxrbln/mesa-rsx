@@ -55,6 +55,19 @@ nv30_fragtex_swizzle(const struct nv30_sampler_view *sv, const struct nv30_sampl
    return swz;
 }
 
+/* a depth view read as texel bytes takes the border depth (GL: the red of the
+ * border color) as such a texel: Z24 in a, r, g, Z16 (X16) in g, b
+ */
+static uint32_t
+nv30_fragtex_depth_border(const struct nv30_sampler_view *sv, const struct nv30_sampler_state *ss)
+{
+   const double d = CLAMP(ss->pipe.border_color.f[0], 0.0f, 1.0f);
+
+   if (sv->depth_z16)
+      return (uint32_t)(d * 65535.0 + 0.5);
+   return (uint32_t)(d * 16777215.0 + 0.5) << 8;
+}
+
 /* the RSX passes the border color through the remap and sRGB decoding:
  * each channel goes to the component the format reads it from
  * (nv30_sampler_view::bcol_src), float formats take red and blue the other
@@ -207,8 +220,11 @@ nv30_fragtex_validate(struct nv30_context *nv30)
                                                             nv30_fragtex_swizzle(sv, ss));
          PUSH_DATA (push, filter);
          PUSH_DATA (push, sv->npot_size0);
-         PUSH_DATA (push, sv->bcol_src && ss->pipe.compare_mode != PIPE_TEX_COMPARE_R_TO_TEXTURE ?
-                          nv30_fragtex_border(sv, ss) : ss->bcol);
+         if (nv30_fragtex_depth_read(sv, ss))
+            PUSH_DATA (push, nv30_fragtex_depth_border(sv, ss));
+         else
+            PUSH_DATA (push, sv->bcol_src && ss->pipe.compare_mode != PIPE_TEX_COMPARE_R_TO_TEXTURE ?
+                             nv30_fragtex_border(sv, ss) : ss->bcol);
          BEGIN_NV04(push, NV30_3D(TEX_FILTER_OPTIMIZATION(unit)), 1);
          PUSH_DATA (push, nv30->config.filter);
       } else {
