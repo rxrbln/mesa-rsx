@@ -463,9 +463,6 @@ nv30_render_vbo(struct pipe_context *pipe, const struct pipe_draw_info *info,
    }
    if (nv30->draw_dirty & NV30_NEW_VIEWPORT)
        draw_set_viewport_states(draw, 0, 1, &nv30->viewport);
-   /* the handle: the aapoint stage binds it again after its own */
-   if (nv30->draw_dirty & NV30_NEW_RASTERIZER)
-       draw_set_rasterizer_state(draw, &nv30->rast->pipe, nv30->rast);
    if (nv30->draw_dirty & NV30_NEW_CLIP)
        draw_set_clip_state(draw, &nv30->clip);
    if (nv30->draw_dirty & NV30_NEW_FRAMEBUFFER)

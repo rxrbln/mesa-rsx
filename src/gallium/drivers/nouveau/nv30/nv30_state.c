@@ -23,6 +23,7 @@
  *
  */
 
+#include "draw/draw_context.h"
 #include "util/format/u_format.h"
 #include "util/u_helpers.h"
 #include "util/u_inlines.h"
@@ -196,7 +197,11 @@ static void
 nv30_rasterizer_state_bind(struct pipe_context *pipe, void *hwcso)
 {
    struct nv30_context *nv30 = nv30_context(pipe);
+   struct nv30_rasterizer_stateobj *rsso = hwcso;
 
+   /* at once, as the draw stages rebind the draw module's handle at each flush */
+   if (nv30->draw && rsso)
+      draw_set_rasterizer_state(nv30->draw, &rsso->pipe, rsso);
    nv30->rast = hwcso;
    nv30->dirty |= NV30_NEW_RASTERIZER;
 }
