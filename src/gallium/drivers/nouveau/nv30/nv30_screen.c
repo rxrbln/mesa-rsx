@@ -378,6 +378,13 @@ nv30_screen_is_format_supported(struct pipe_screen *pscreen,
       bindings &= ~PIPE_BIND_INDEX_BUFFER;
    }
 
+   /* the RSX reads POT compressed 3D textures in the NV VTC layout (4 slices
+    * per block group, as rpcs3 untiles them), Mesa stores the slices planar
+    */
+   if (target == PIPE_TEXTURE_3D && util_format_is_compressed(format) &&
+       nv30_screen(pscreen)->base.drm->rsx)
+      return false;
+
    unsigned supported = nv30_format_info(pscreen, format)->bindings;
 
    if (nv30_screen(pscreen)->eng3d->oclass >= NV40_3D_CLASS)
