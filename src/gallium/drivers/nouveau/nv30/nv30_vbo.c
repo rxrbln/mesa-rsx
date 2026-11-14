@@ -761,32 +761,36 @@ nv30_draw_vbo(struct pipe_context *pipe, const struct pipe_draw_info *info,
        nv30_draw_negative_bias(pipe, info, drawid_offset, &draws[0]))
       return;
 
-   if (nv30->primconvert &&
-       !(pipe->screen->caps.supported_prim_modes & BITFIELD_BIT(info->mode))) {
-      util_primconvert_save_rasterizer_state(nv30->primconvert, &nv30->rast->pipe);
-      util_primconvert_draw_vbo(nv30->primconvert, info, drawid_offset, indirect, draws, 1);
-      return;
-   }
-
-   /* per-vertex edge flags of unfilled polygons: the hardware has no such
-    * vertex output, the draw module's unfilled stage applies them
+   /* unfilled polygons through the draw module's unfilled stage: per-vertex
+    * edge flags (no such vertex output in the hardware) and polygons without
+    * hardware support (the RSX), whose triangulation would draw inner edges
     */
    {
       const struct nv30_vertprog *vp = nv30->vertprog.program;
-      bool edgeflags = false;
+      bool unfilled = false;
 
       if (vp && nv30->rast && (nv30->rast->pipe.fill_front != PIPE_POLYGON_MODE_FILL ||
                                nv30->rast->pipe.fill_back != PIPE_POLYGON_MODE_FILL)) {
          for (i = 0; i < vp->info.num_outputs; i++)
-            edgeflags |= vp->info.output_semantic_name[i] == TGSI_SEMANTIC_EDGEFLAG;
+            unfilled |= vp->info.output_semantic_name[i] == TGSI_SEMANTIC_EDGEFLAG;
+         unfilled |= !(pipe->screen->caps.supported_prim_modes & BITFIELD_BIT(info->mode)) &&
+                     u_reduced_prim(info->mode) == MESA_PRIM_TRIANGLES;
       }
-      if (edgeflags) {
-         nv30->draw_flags |= NV30_NEW_EDGEFLAG;
-      } else if (nv30->draw_flags & NV30_NEW_EDGEFLAG) {
-         nv30->draw_flags &= ~NV30_NEW_EDGEFLAG;
+      if (unfilled) {
+         nv30->draw_flags |= NV30_NEW_UNFILLED;
+      } else if (nv30->draw_flags & NV30_NEW_UNFILLED) {
+         nv30->draw_flags &= ~NV30_NEW_UNFILLED;
          if (!nv30->draw_flags)
             nv30->dirty |= NV30_NEW_ALL;
       }
+   }
+
+   /* the draw module decomposes unfilled polygons itself */
+   if (nv30->primconvert && !(nv30->draw_flags & NV30_NEW_UNFILLED) &&
+       !(pipe->screen->caps.supported_prim_modes & BITFIELD_BIT(info->mode))) {
+      util_primconvert_save_rasterizer_state(nv30->primconvert, &nv30->rast->pipe);
+      util_primconvert_draw_vbo(nv30->primconvert, info, drawid_offset, indirect, draws, 1);
+      return;
    }
 
    /* before any state is emitted: the copies are blits, draws themselves */

@@ -119,6 +119,16 @@ nv30_render_set_primitive(struct vbuf_render *render, enum mesa_prim prim)
    r->prim = nv30_prim_gl(prim);
 }
 
+/* the draw module applies polygon offsets, the hardware must not add its own */
+static void
+nv30_render_offset_off(struct nouveau_pushbuf *push)
+{
+   BEGIN_NV04(push, NV30_3D(POLYGON_OFFSET_POINT_ENABLE), 3);
+   PUSH_DATA (push, 0);
+   PUSH_DATA (push, 0);
+   PUSH_DATA (push, 0);
+}
+
 static void
 nv30_render_draw_elements(struct vbuf_render *render,
                           const uint16_t *indices, uint count)
@@ -139,7 +149,8 @@ nv30_render_draw_elements(struct vbuf_render *render,
       return;
 
    /* the whole primitive in one submission (shared channel on the RSX) */
-   PUSH_SPACE(push, count / 2 + count / 2 / NV04_PFIFO_MAX_PACKET_LEN + 16);
+   PUSH_SPACE(push, count / 2 + count / 2 / NV04_PFIFO_MAX_PACKET_LEN + 20);
+   nv30_render_offset_off(push);
    BEGIN_NV04(push, NV30_3D(VERTEX_BEGIN_END), 1);
    PUSH_DATA (push, r->prim);
 
@@ -185,7 +196,8 @@ nv30_render_draw_arrays(struct vbuf_render *render, unsigned start, uint nr)
    if (!nv30_state_validate(nv30, ~0, false))
       return;
 
-   PUSH_SPACE(push, ps + 16);
+   PUSH_SPACE(push, ps + 20);
+   nv30_render_offset_off(push);
    BEGIN_NV04(push, NV30_3D(VERTEX_BEGIN_END), 1);
    PUSH_DATA (push, r->prim);
 
@@ -433,6 +445,9 @@ nv30_render_vbo(struct pipe_context *pipe, const struct pipe_draw_info *info,
        draw_set_rasterizer_state(draw, &nv30->rast->pipe, NULL);
    if (nv30->draw_dirty & NV30_NEW_CLIP)
        draw_set_clip_state(draw, &nv30->clip);
+   if (nv30->draw_dirty & NV30_NEW_FRAMEBUFFER)
+       draw_set_zs_format(draw, nv30->framebuffer.zsbuf.texture ?
+                                nv30->framebuffer.zsbuf.format : PIPE_FORMAT_NONE);
 
    if (info->index_size) {
       const void *map = info->has_user_indices ? info->index.user : NULL;

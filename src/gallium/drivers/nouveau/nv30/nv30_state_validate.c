@@ -487,7 +487,9 @@ static struct state_validate hwtnl_validate_list[] = {
     {}
 };
 
+/* the draw path zeroes the polygon offset enables of the rasterizer */
 #define NV30_SWTNL_MASK (NV30_NEW_VIEWPORT |  \
+                         NV30_NEW_RASTERIZER | \
                          NV30_NEW_CLIP |      \
                          NV30_NEW_VERTPROG |  \
                          NV30_NEW_VERTCONST | \
