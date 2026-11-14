@@ -67,6 +67,12 @@ struct nv30_sampler_view {
    unsigned depth_fmt;
    unsigned depth_swz;
    bool depth_z16;
+   /* the RSX faults (STATE_INVALID) on 16 bit and float formats unless the
+    * remap inputs are the identity: the fragment program applies the
+    * swizzle, 3 bits per channel (texel x, y, z, w, 4 zero, 5 one)
+    */
+   bool fp_remap;
+   uint16_t fp_swz;
    /* RGBA32F copy for the vertex texture units, which fetch nothing else */
    struct pipe_sampler_view *vtx_view;
    unsigned vtx_serial;
@@ -139,6 +145,8 @@ struct nv30_fragprog_key {
    uint32_t depth_read;		/* units sampling depth values (Z24 as bytes) */
    uint32_t depth_z16;		/* of them Z16 (as X16) */
    uint16_t depth_swz[PIPE_MAX_SAMPLERS];	/* their view swizzles */
+   uint32_t fp_remap;		/* units swizzled by the program (RSX) */
+   uint16_t fp_swz[PIPE_MAX_SAMPLERS];	/* nv30_sampler_view::fp_swz */
 };
 
 /* translated code of a fragment program variant */

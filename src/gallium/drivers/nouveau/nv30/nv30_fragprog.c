@@ -151,6 +151,9 @@ nv30_fragprog_key(struct nv30_context *nv30, const struct nv30_fragprog *fp,
          key->depth_z16 |= sv->depth_z16 << unit;
          key->depth_swz[unit] = sv->pipe.swizzle_r | sv->pipe.swizzle_g << 3 |
                                 sv->pipe.swizzle_b << 6 | sv->pipe.swizzle_a << 9;
+      } else if (sv && sv->fp_remap) {
+         key->fp_remap |= 1u << unit;
+         key->fp_swz[unit] = sv->fp_swz;
       }
    }
 }

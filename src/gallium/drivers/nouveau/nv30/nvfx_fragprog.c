@@ -257,6 +257,36 @@ nvfx_fp_emit_tex(struct nvfx_fpc *fpc, struct nvfx_insn insn)
    float sel[4], one[4];
    unsigned swizzle, c;
 
+   /* identity remapped texel, the view's swizzle and constant channels here */
+   if (insn.unit >= 0 && (fpc->fp->key.fp_remap & (1u << insn.unit))) {
+      bool consts = false;
+
+      t = nvfx_src(temp(fpc));
+      insn.dst = t.reg;
+      insn.mask = NVFX_FP_MASK_ALL;
+      insn.sat = 0;
+      nvfx_fp_emit(fpc, insn);
+      swizzle = fpc->fp->key.fp_swz[insn.unit];
+      for (c = 0; c < 4; c++) {
+         const unsigned s = (swizzle >> (3 * c)) & 7;
+
+         t.swz[c] = s < 4 ? s : NVFX_SWZ_X;
+         sel[c] = s < 4;
+         one[c] = s == 5;
+         consts |= s >= 4;
+      }
+      if (!consts) {
+         nvfx_fp_emit(fpc, arith(sat, MOV, dst, mask, t, none, none));
+         return;
+      }
+      e = nvfx_src(temp(fpc));
+      nvfx_fp_emit(fpc, arith(0, MOV, e.reg, NVFX_FP_MASK_ALL,
+                              nvfx_src(nvfx_fp_imm(fpc, one[0], one[1], one[2], one[3])), none, none));
+      nvfx_fp_emit(fpc, arith(sat, MAD, dst, mask, t,
+                              nvfx_src(nvfx_fp_imm(fpc, sel[0], sel[1], sel[2], sel[3])), e));
+      return;
+   }
+
    if (insn.unit < 0 || !(fpc->fp->key.depth_read & (1u << insn.unit))) {
       nvfx_fp_emit(fpc, insn);
       return;
