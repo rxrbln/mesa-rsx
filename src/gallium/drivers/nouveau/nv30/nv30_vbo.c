@@ -644,6 +644,59 @@ nv30_draw_elements(struct nv30_context *nv30, bool shorten,
    }
 }
 
+/* the RSX base index (VB_ELEMENT_BASE, libgcm's SetVertexDataBase) is
+ * unsigned: a negative bias fetches far outside the buffer, DMA_VTX_PROTECTION.
+ * Rebase the indices on the CPU (GL keeps index + bias >= 0) into 32 bit
+ * user indices and draw those without a bias.
+ */
+static bool
+nv30_draw_negative_bias(struct pipe_context *pipe, const struct pipe_draw_info *info,
+                        unsigned drawid_offset, const struct pipe_draw_start_count_bias *draw)
+{
+   struct pipe_draw_info rebased = *info;
+   struct pipe_draw_start_count_bias range = { 0, draw->count, 0 };
+   struct pipe_transfer *transfer = NULL;
+   const uint8_t *src;
+   uint32_t *idx = malloc(draw->count * sizeof(*idx));
+   unsigned i;
+
+   if (!idx)
+      return false;
+   if (info->has_user_indices) {
+      src = info->index.user;
+   } else {
+      src = pipe_buffer_map_range(pipe, info->index.resource, 0,
+                                  info->index.resource->width0, PIPE_MAP_READ, &transfer);
+      if (!src) {
+         free(idx);
+         return false;
+      }
+   }
+   src += draw->start * info->index_size;
+
+   for (i = 0; i < draw->count; i++) {
+      uint32_t v = info->index_size == 1 ? src[i] :
+                   info->index_size == 2 ? ((const uint16_t *)src)[i] : ((const uint32_t *)src)[i];
+
+      idx[i] = info->primitive_restart && v == info->restart_index ? 0xffffffff :
+               v + draw->index_bias;
+   }
+   if (transfer)
+      pipe_buffer_unmap(pipe, transfer);
+
+   rebased.index_size = 4;
+   rebased.has_user_indices = true;
+   rebased.index.user = idx;
+   rebased.restart_index = 0xffffffff;
+   if (info->index_bounds_valid) {
+      rebased.min_index = info->min_index + draw->index_bias;
+      rebased.max_index = info->max_index + draw->index_bias;
+   }
+   pipe->draw_vbo(pipe, &rebased, drawid_offset, NULL, &range, 1);
+   free(idx);
+   return true;
+}
+
 static void
 nv30_draw_vbo(struct pipe_context *pipe, const struct pipe_draw_info *info,
               unsigned drawid_offset,
@@ -662,6 +715,10 @@ nv30_draw_vbo(struct pipe_context *pipe, const struct pipe_draw_info *info,
    struct nv30_context *nv30 = nv30_context(pipe);
    struct nouveau_pushbuf *push = nv30->base.pushbuf;
    int i;
+
+   if (!indirect && info->index_size && draws[0].index_bias < 0 && nv30->screen->base.drm->rsx &&
+       nv30_draw_negative_bias(pipe, info, drawid_offset, &draws[0]))
+      return;
 
    if (nv30->primconvert &&
        !(pipe->screen->caps.supported_prim_modes & BITFIELD_BIT(info->mode))) {
