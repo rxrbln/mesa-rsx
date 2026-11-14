@@ -60,6 +60,7 @@ struct nvfx_fpc {
    struct util_dynarray loop_stack;
    struct util_dynarray label_relocs;
    unsigned loop_depth;
+   unsigned loop_end;   /* end offset of the last closed loop */
 };
 
 static inline struct nvfx_reg
@@ -453,6 +454,7 @@ nv40_fp_rep_end(struct nvfx_fpc *fpc, unsigned rep)
    uint32_t *hw = &fpc->fp->insn[rep];
    /* the RSX ends the loop at the next instruction, after an inline constant */
    hw[3] = fpc->fp->rsx ? fpc->fp->insn_len : fpc->inst_offset + 4;
+   fpc->loop_end = fpc->fp->insn_len;
 }
 
 #if 0
@@ -1376,8 +1378,8 @@ _nvfx_fragprog_translate(uint16_t oclass, struct nv30_fragprog *fp, struct util_
    if (fp->key.fp32_out)
       fp->fp_control |= NV40_3D_FP_CONTROL_FP32_EXPORTS;
 
-   /* Terminate final instruction */
-   if(fp->insn)
+   /* Terminate final instruction, not the last one of a loop body ending the program */
+   if(fp->insn && (!fp->rsx || fpc->loop_end != fp->insn_len))
       fp->insn[fpc->inst_offset] |= 0x00000001;
 
    /* Append NOP + END instruction for branches to the end of the program */
