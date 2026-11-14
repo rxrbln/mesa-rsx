@@ -42,6 +42,10 @@ nv30_context_kick_notify(struct nouveau_pushbuf *push)
    struct nouveau_pushbuf_priv *p = push->user_priv;
    struct nouveau_screen *screen = p->screen;
 
+   /* a flush before anything was written: no pushbuf buffer, nothing to fence */
+   if (!push->cur)
+      return true;
+
    if (!_nouveau_fence_next(p->context))
       return false;
    _nouveau_fence_update(screen, true);
@@ -219,6 +223,8 @@ nv30_context_create(struct pipe_screen *pscreen, void *priv, unsigned ctxflags)
       return NULL;
    }
    nv30->base.pushbuf->kick_notify = nv30_context_kick_notify;
+   /* room for the fence nv30_screen_fence_emit writes at every kick */
+   nv30->base.pushbuf->rsvd_kick = 16;
 
    nv30->base.pipe.stream_uploader = u_upload_create_default(&nv30->base.pipe);
    if (!nv30->base.pipe.stream_uploader) {
