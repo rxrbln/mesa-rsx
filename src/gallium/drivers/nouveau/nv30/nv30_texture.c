@@ -237,19 +237,22 @@ nv30_texfmt_identity_remap(unsigned nv40)
 }
 
 /* view channel @swz as the fragment program takes it from the identity
- * remapped texel: A-R-G-B component index to texel w, x, y, z
+ * remapped texel: A-R-G-B component index to texel w, x, y, z; @swap_rg:
+ * the RSX returns the first half of an RG16F texel in g, the second in r
  */
 static unsigned
-fp_swizzle(const struct nv30_texfmt *fmt, unsigned swz)
+fp_swizzle(const struct nv30_texfmt *fmt, unsigned swz, bool swap_rg)
 {
    static const unsigned texel[4] = { 3, 0, 1, 2 };
    const unsigned ctl = fmt->swz[swz].src << NV30_3D_TEX_SWIZZLE_S0_W__SHIFT;
+   unsigned c;
 
    if (ctl == NV30_3D_TEX_SWIZZLE_S0_W_ZERO)
       return 4;
    if (ctl == NV30_3D_TEX_SWIZZLE_S0_W_ONE)
       return 5;
-   return texel[fmt->swz[swz].cmp];
+   c = texel[fmt->swz[swz].cmp];
+   return swap_rg && c < 2 ? 1 - c : c;
 }
 
 static struct pipe_sampler_view *
@@ -260,7 +263,7 @@ nv30_sampler_view_create(struct pipe_context *pipe, struct pipe_resource *pt,
    struct nouveau_object *eng3d = nv30_context(pipe)->screen->eng3d;
    struct nv30_miptree *mt = nv30_miptree(pt);
    struct nv30_sampler_view *so;
-   bool swap_la;
+   bool swap_la, swap_rg;
 
    so = CALLOC_STRUCT(nv30_sampler_view);
    if (!so)
@@ -301,11 +304,15 @@ nv30_sampler_view_create(struct pipe_context *pipe, struct pipe_resource *pt,
    so->swz |= swizzle(fmt, 0, tmpl->swizzle_r, swap_la) << 2;
    so->swz |= swizzle(fmt, 1, tmpl->swizzle_g, swap_la) << 4;
    so->swz |= swizzle(fmt, 2, tmpl->swizzle_b, swap_la) << 6;
+   swap_rg = nv30_context(pipe)->screen->base.drm->rsx &&
+             fmt->nv40 == NV40_3D_TEX_FORMAT_FORMAT_RG16F;
    if (nv30_context(pipe)->screen->base.drm->rsx && nv30_texfmt_identity_remap(fmt->nv40) &&
-       (so->swz & 0xff) != 0xe4) {
+       ((so->swz & 0xff) != 0xe4 || swap_rg)) {
       so->fp_remap = true;
-      so->fp_swz = fp_swizzle(fmt, tmpl->swizzle_r) | fp_swizzle(fmt, tmpl->swizzle_g) << 3 |
-                   fp_swizzle(fmt, tmpl->swizzle_b) << 6 | fp_swizzle(fmt, tmpl->swizzle_a) << 9;
+      so->fp_swz = fp_swizzle(fmt, tmpl->swizzle_r, swap_rg) |
+                   fp_swizzle(fmt, tmpl->swizzle_g, swap_rg) << 3 |
+                   fp_swizzle(fmt, tmpl->swizzle_b, swap_rg) << 6 |
+                   fp_swizzle(fmt, tmpl->swizzle_a, swap_rg) << 9;
       so->swz = (so->swz & ~0xffffu) | 0xaae4;
    }
 
