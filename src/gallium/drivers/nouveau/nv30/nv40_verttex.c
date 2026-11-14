@@ -82,7 +82,8 @@ nv40_verttex_update_copies(struct nv30_context *nv30)
    struct pipe_context *pipe = &nv30->base.pipe;
    unsigned unit, l;
 
-   if (nv30->vertprog.copying)
+   /* a blitter draw (an upload blit) samples no vertex textures: copy at the next draw */
+   if (nv30->vertprog.copying || (nv30->blitter && nv30->blitter->running))
       return;
    nv30->vertprog.copying = true;
 
