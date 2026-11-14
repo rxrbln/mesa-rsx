@@ -518,7 +518,10 @@ nv30_render_create(struct nv30_context *nv30)
       return NULL;
 
    r->nv30 = nv30;
-   r->offset = 1 * 1024 * 1024;
+   /* a new buffer per batch (vbuf asks for a full one): small batches keep the
+    * small RSX GART free with many of them per frame (aapoint, swtnl)
+    */
+   r->offset = 128 * 1024;
 
    r->base.max_indices = 16 * 1024;
    r->base.max_vertex_buffer_bytes = r->offset;
