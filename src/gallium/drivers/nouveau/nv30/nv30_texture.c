@@ -205,8 +205,9 @@ nv30_bind_sampler_states(struct pipe_context *pipe,
 }
 
 /* swz[].src is the control (zero, one, component), .cmp the A-R-G-B
- * component index; @swap_la: the RSX reads A8L8 texels as big-endian 16 bit
- * words, the array formats mapped to it have their bytes the other way round
+ * component index; @swap_la: the RSX and NV40 class on big-endian hosts
+ * read A8L8 texels as big-endian 16 bit words, the array formats mapped to
+ * it have their bytes the other way round
  */
 static inline uint32_t
 swizzle(const struct nv30_texfmt *fmt, unsigned cmp, unsigned swz, bool swap_la)
@@ -298,7 +299,8 @@ nv30_sampler_view_create(struct pipe_context *pipe, struct pipe_resource *pt,
    so->filt = fmt->filter;
    so->wrap = fmt->wrap;
    so->swz  = fmt->swizzle;
-   swap_la = nv30_context(pipe)->screen->base.drm->rsx &&
+   swap_la = (nv30_context(pipe)->screen->base.drm->rsx ||
+              (UTIL_ARCH_BIG_ENDIAN && eng3d->oclass >= NV40_3D_CLASS)) &&
              fmt->nv40 == NV40_3D_TEX_FORMAT_FORMAT_A8L8;
    so->swz |= swizzle(fmt, 3, tmpl->swizzle_a, swap_la);
    so->swz |= swizzle(fmt, 0, tmpl->swizzle_r, swap_la) << 2;
