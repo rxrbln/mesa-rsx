@@ -212,7 +212,7 @@ nv30_vertprog_validate(struct nv30_context *nv30)
          PUSH_DATA (push, 0x00000013); /* vp instead of ff, somehow */
       } else {
          BEGIN_NV04(push, NV40_3D(VP_ATTRIB_EN), 2);
-         PUSH_DATA (push, vp->ir);
+         PUSH_DATA (push, vp->ir | nv30->state.null_vtx_input);
          PUSH_DATA (push, vp->or | fp->vp_or);
          BEGIN_NV04(push, NV30_3D(ENGINE), 1);
          PUSH_DATA (push, 0x00000011);

@@ -173,6 +173,7 @@ nv30_context_destroy(struct pipe_context *pipe)
 
    if (nv30->blit_fp)
       pipe_resource_reference(&nv30->blit_fp, NULL);
+   pipe_resource_reference(&nv30->null_vtxbuf, NULL);
 
    nv30_framebuffer_init(pipe, NULL, nv30->fb_cbufs, &nv30->fb_zsbuf);
    util_unreference_framebuffer_state(&nv30->framebuffer);
@@ -279,6 +280,13 @@ nv30_context_create(struct pipe_screen *pscreen, void *priv, unsigned ctxflags)
          nv30_context_destroy(pipe);
          return NULL;
       }
+   }
+
+   if (screen->base.drm->rsx) {
+      static const float zero[4];
+      nv30->null_vtxbuf = pipe_buffer_create_with_data(pipe, PIPE_BIND_VERTEX_BUFFER,
+                                                       PIPE_USAGE_IMMUTABLE,
+                                                       sizeof(zero), zero);
    }
 
    nouveau_context_init_vdec(&nv30->base);

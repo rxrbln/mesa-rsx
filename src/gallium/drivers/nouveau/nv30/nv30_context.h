@@ -54,6 +54,7 @@ struct nv30_context {
       unsigned rt_enable;
       unsigned scissor_off;
       unsigned num_vtxelts;
+      uint32_t null_vtx_input;	/* VP input of the zero stride array, RSX */
       int index_bias;
       int prim_restart;	/* -1: unknown */
       struct nv30_fragprog *fragprog;
@@ -127,6 +128,8 @@ struct nv30_context {
 
    struct nouveau_heap  *blit_vp;
    struct pipe_resource *blit_fp;
+   /* RSX: the zero stride array of draws without any vertex array */
+   struct pipe_resource *null_vtxbuf;
 
    struct pipe_query *render_cond_query;
    unsigned render_cond_mode;

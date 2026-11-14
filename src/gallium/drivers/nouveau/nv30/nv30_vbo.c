@@ -201,6 +201,19 @@ nv30_release_user_vbufs(struct nv30_context *nv30)
    nouveau_bufctx_reset(nv30->bufctx, BUFCTX_VTXTMP);
 }
 
+/* the vertex program input of the zero stride array, re-emitted on change */
+static void
+nv30_vbo_null_input(struct nv30_context *nv30, uint32_t input)
+{
+   struct nouveau_pushbuf *push = nv30->base.pushbuf;
+
+   if (input == nv30->state.null_vtx_input || !nv30->vertprog.program)
+      return;
+   nv30->state.null_vtx_input = input;
+   BEGIN_NV04(push, NV40_3D(VP_ATTRIB_EN), 1);
+   PUSH_DATA (push, nv30->vertprog.program->ir | input);
+}
+
 void
 nv30_vbo_validate(struct nv30_context *nv30)
 {
@@ -211,8 +224,11 @@ nv30_vbo_validate(struct nv30_context *nv30)
    unsigned i, redefine;
 
    nouveau_bufctx_reset(nv30->bufctx, BUFCTX_VTXBUF);
-   if (!nv30->vertex || nv30->draw_flags)
+   if (!nv30->vertex || nv30->draw_flags) {
+      if (nv30->draw_flags && PUSH_SPACE(push, 2))
+         nv30_vbo_null_input(nv30, 0);
       return;
+   }
 
    /* Big-endian NV40 hosts byte swap vertex fetches per 32 bit word and break
     * smaller attributes, so their vertices go through the FIFO; the PS3 RSX
@@ -226,10 +242,22 @@ nv30_vbo_validate(struct nv30_context *nv30)
       nv30_prevalidate_vbufs(nv30);
    }
 
+   /* the RSX generates no vertices without an enabled array and input: a
+    * zero stride one after the elements for draws with constant attributes
+    */
+   unsigned nr_arrays = vertex->num_elements;
+   bool null_array = nv30->null_vtxbuf && !nv30->vbo_fifo && nr_arrays < 16;
+   for (i = 0; null_array && i < vertex->num_elements; i++) {
+      if (vertex->strides[vertex->pipe[i].vertex_buffer_index] && !(vertex->instanced & (1 << i)))
+         null_array = false;
+   }
+   if (null_array)
+      nr_arrays++;
+
    if (!PUSH_SPACE(push, 128))
       return;
 
-   redefine = MAX2(vertex->num_elements, nv30->state.num_vtxelts);
+   redefine = MAX2(nr_arrays, nv30->state.num_vtxelts);
    if (redefine == 0)
       return;
 
@@ -245,6 +273,11 @@ nv30_vbo_validate(struct nv30_context *nv30)
          PUSH_DATA (push, (vertex->strides[ve->vertex_buffer_index] << 8) | vertex->element[i].state);
       else
          PUSH_DATA (push, NV30_3D_VTXFMT_TYPE_V32_FLOAT);
+   }
+
+   if (null_array) {
+      PUSH_DATA (push, (1 << NV30_3D_VTXFMT_SIZE__SHIFT) | NV30_3D_VTXFMT_TYPE_V32_FLOAT);
+      i++;
    }
 
    for (; i < nv30->state.num_vtxelts; i++) {
@@ -276,7 +309,15 @@ nv30_vbo_validate(struct nv30_context *nv30)
                        0, NV30_3D_VTXBUF_DMA1);
    }
 
-   nv30->state.num_vtxelts = vertex->num_elements;
+   if (null_array) {
+      i = vertex->num_elements;
+      BEGIN_NV04(push, NV30_3D(VTXBUF(i)), 1);
+      PUSH_RESRC(push, NV30_3D(VTXBUF(i)), BUFCTX_VTXBUF, nv04_resource(nv30->null_vtxbuf),
+                       0, NOUVEAU_BO_LOW | NOUVEAU_BO_RD, 0, NV30_3D_VTXBUF_DMA1);
+   }
+
+   nv30->state.num_vtxelts = nr_arrays;
+   nv30_vbo_null_input(nv30, null_array ? 1 << vertex->num_elements : 0);
 }
 
 static void *
