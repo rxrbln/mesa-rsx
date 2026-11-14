@@ -83,6 +83,17 @@ nv30_fragtex_border(const struct nv30_sampler_view *sv, const struct nv30_sample
    return bcol;
 }
 
+/* nearest texels of the nearest level: the level selection stays */
+static uint32_t
+nv30_fragtex_nearest(uint32_t filter)
+{
+   const uint32_t min = (filter & NV30_3D_TEX_FILTER_MIN__MASK) >= NV30_3D_TEX_FILTER_MIN_NEAREST_MIPMAP_NEAREST ?
+                        NV30_3D_TEX_FILTER_MIN_NEAREST_MIPMAP_NEAREST : NV30_3D_TEX_FILTER_MIN_NEAREST;
+
+   return (filter & ~(NV30_3D_TEX_FILTER_MIN__MASK | NV30_3D_TEX_FILTER_MAG__MASK)) |
+          min | NV30_3D_TEX_FILTER_MAG_NEAREST;
+}
+
 void
 nv30_fragtex_validate(struct nv30_context *nv30)
 {
@@ -130,8 +141,7 @@ nv30_fragtex_validate(struct nv30_context *nv30)
                format |= sv->depth_fmt;
                /* bytes of a Z24 word do not interpolate */
                if (!sv->depth_z16)
-                  filter = (filter & ~(NV30_3D_TEX_FILTER_MIN__MASK | NV30_3D_TEX_FILTER_MAG__MASK)) |
-                           NV30_3D_TEX_FILTER_MIN_NEAREST | NV30_3D_TEX_FILTER_MAG_NEAREST;
+                  filter = nv30_fragtex_nearest(filter);
             } else
             if (ss->pipe.compare_mode != PIPE_TEX_COMPARE_R_TO_TEXTURE) {
                if (fmt->nv40 == NV40_3D_TEX_FORMAT_FORMAT_Z16)
