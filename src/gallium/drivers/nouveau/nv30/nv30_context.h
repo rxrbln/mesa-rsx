@@ -38,6 +38,7 @@
 #define NV30_NEW_CONSTBUF     (1 << 17)
 #define NV30_NEW_FRAGTEX      (1 << 18)
 #define NV30_NEW_VERTTEX      (1 << 19)
+#define NV30_NEW_AAPOINT      (1 << 29)   /* draw flag only: smooth points in the draw module */
 #define NV30_NEW_UNFILLED     (1 << 30)   /* draw flag only: unfilled polygons in the draw module */
 #define NV30_NEW_SWTNL        (1 << 31)
 #define NV30_NEW_ALL          0x000fffff
@@ -67,6 +68,9 @@ struct nv30_context {
    struct draw_context *draw;
    uint32_t draw_flags;
    uint32_t draw_dirty;
+   bool draw_aapoint;	/* the draw module's aapoint stage is installed */
+   /* pipe->bind_fs_state below nv30_draw_bind_fs (the aapoint stage's) */
+   void (*draw_bind_fs)(struct pipe_context *, void *);
 
    struct nv30_blend_stateobj *blend;
    struct nv30_rasterizer_stateobj *rast;
@@ -94,6 +98,7 @@ struct nv30_context {
 
    struct {
       struct nv30_fragprog *program;
+      void *cso;	/* the state object bound through pipe->bind_fs_state */
 
       struct pipe_resource *constbuf;
       unsigned constbuf_nr;

@@ -45,6 +45,7 @@ struct nv30_render {
    unsigned length;
 
    struct vertex_info vertex_info;
+   const struct nv30_fragprog *fp;	/* the program vertex_info routes for */
 
    struct nouveau_heap *vertprog;
    uint32_t vtxprog[16][4];
@@ -59,10 +60,19 @@ nv30_render(struct vbuf_render *render)
    return (struct nv30_render *)render;
 }
 
+static bool nv30_render_validate(struct nv30_context *nv30);
+
 static const struct vertex_info *
 nv30_render_get_vertex_info(struct vbuf_render *render)
 {
-   return &nv30_render(render)->vertex_info;
+   struct nv30_render *r = nv30_render(render);
+
+   /* a draw stage (aapoint) bound its own program, reading outputs of its own */
+   if (r->fp != r->nv30->fragprog.program) {
+      nv30_state_validate(r->nv30, ~0, false);
+      nv30_render_validate(r->nv30);
+   }
+   return &r->vertex_info;
 }
 
 static bool
@@ -322,12 +332,23 @@ nv30_render_validate(struct nv30_context *nv30)
 
    vinfo->num_attribs = 0;
    vinfo->size = 0;
+   r->fp = nv30->fragprog.program;
 
    /* setup routing for all necessary vp outputs */
    for (i = 0; i < vp->info.num_outputs && attrib < 16; i++) {
       uint semantic = vp->info.output_semantic_name[i];
       uint index = vp->info.output_semantic_index[i];
       if (vroute_add(r, attrib, i, semantic, &index)) {
+         vp_attribs |= (1 << attrib++);
+         vp_results |= index;
+      }
+   }
+
+   /* outputs the draw stages add: the aapoint coverage coordinate */
+   for (i = 0; i < nv30->draw->extra_shader_outputs.num && attrib < 16; i++) {
+      uint index = nv30->draw->extra_shader_outputs.semantic_index[i];
+      if (vroute_add(r, attrib, nv30->draw->extra_shader_outputs.slot[i],
+                     nv30->draw->extra_shader_outputs.semantic_name[i], &index)) {
          vp_attribs |= (1 << attrib++);
          vp_results |= index;
       }
@@ -442,8 +463,9 @@ nv30_render_vbo(struct pipe_context *pipe, const struct pipe_draw_info *info,
    }
    if (nv30->draw_dirty & NV30_NEW_VIEWPORT)
        draw_set_viewport_states(draw, 0, 1, &nv30->viewport);
+   /* the handle: the aapoint stage binds it again after its own */
    if (nv30->draw_dirty & NV30_NEW_RASTERIZER)
-       draw_set_rasterizer_state(draw, &nv30->rast->pipe, NULL);
+       draw_set_rasterizer_state(draw, &nv30->rast->pipe, nv30->rast);
    if (nv30->draw_dirty & NV30_NEW_CLIP)
        draw_set_clip_state(draw, &nv30->clip);
    if (nv30->draw_dirty & NV30_NEW_FRAMEBUFFER)
@@ -513,6 +535,16 @@ nv30_render_create(struct nv30_context *nv30)
    return &r->base;
 }
 
+/* the state tracker's and the blitter's binds: the object they know */
+static void
+nv30_draw_bind_fs(struct pipe_context *pipe, void *cso)
+{
+   struct nv30_context *nv30 = nv30_context(pipe);
+
+   nv30->fragprog.cso = cso;
+   nv30->draw_bind_fs(pipe, cso);
+}
+
 void
 nv30_draw_init(struct pipe_context *pipe)
 {
@@ -544,4 +576,12 @@ nv30_draw_init(struct pipe_context *pipe)
    draw_wide_point_threshold(draw, 10000000.f);
    draw_wide_point_sprites(draw, true);
    nv30->draw = draw;
+
+   /* no smooth points in the RSX: the aapoint stage wraps the fragment
+    * program objects, nv30_blitter_save needs the wrapper bound last
+    */
+   if (nv30->screen->base.drm->rsx)
+      nv30->draw_aapoint = draw_install_aapoint_stage(draw, pipe, nir_type_float32);
+   nv30->draw_bind_fs = pipe->bind_fs_state;
+   pipe->bind_fs_state = nv30_draw_bind_fs;
 }

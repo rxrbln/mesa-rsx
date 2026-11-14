@@ -343,7 +343,7 @@ nv30_blitter_save(struct nv30_context *nv30)
    util_blitter_save_rasterizer(nv30->blitter, nv30->rast);
    util_blitter_save_viewport(nv30->blitter, &nv30->viewport);
    util_blitter_save_scissor(nv30->blitter, &nv30->scissor);
-   util_blitter_save_fragment_shader(nv30->blitter, nv30->fragprog.program);
+   util_blitter_save_fragment_shader(nv30->blitter, nv30->fragprog.cso);
    assert(nv30->blitter->cb_slot == 0);
    util_blitter_save_fragment_constant_buffer_slot(nv30->blitter, &cb);
    util_blitter_save_blend(nv30->blitter, nv30->blend);

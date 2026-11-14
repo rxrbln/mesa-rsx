@@ -785,6 +785,25 @@ nv30_draw_vbo(struct pipe_context *pipe, const struct pipe_draw_info *info,
       }
    }
 
+   /* smooth points: the aapoint stage of the draw module */
+   {
+      const struct pipe_rasterizer_state *rast = nv30->rast ? &nv30->rast->pipe : NULL;
+      const enum mesa_prim reduced = u_reduced_prim(info->mode);
+      const bool aapoint = nv30->draw_aapoint && rast && rast->point_smooth && !rast->multisample &&
+                           (reduced == MESA_PRIM_POINTS ||
+                            (reduced == MESA_PRIM_TRIANGLES &&
+                             (rast->fill_front == PIPE_POLYGON_MODE_POINT ||
+                              rast->fill_back == PIPE_POLYGON_MODE_POINT)));
+
+      if (aapoint) {
+         nv30->draw_flags |= NV30_NEW_AAPOINT;
+      } else if (nv30->draw_flags & NV30_NEW_AAPOINT) {
+         nv30->draw_flags &= ~NV30_NEW_AAPOINT;
+         if (!nv30->draw_flags)
+            nv30->dirty |= NV30_NEW_ALL;
+      }
+   }
+
    /* the draw module decomposes unfilled polygons itself */
    if (nv30->primconvert && !(nv30->draw_flags & NV30_NEW_UNFILLED) &&
        !(pipe->screen->caps.supported_prim_modes & BITFIELD_BIT(info->mode))) {

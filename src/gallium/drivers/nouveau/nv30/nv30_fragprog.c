@@ -339,6 +339,9 @@ nv30_fp_state_bind(struct pipe_context *pipe, void *hwcso)
       nouveau_bufctx_reset(nv30->bufctx, BUFCTX_FRAGPROG);
 
    nv30->fragprog.program = fp;
+   /* the state object itself until nv30_draw_bind_fs sees the binds */
+   if (!nv30->draw_bind_fs)
+      nv30->fragprog.cso = fp;
    nv30->dirty |= NV30_NEW_FRAGPROG;
 }
 
