@@ -857,17 +857,17 @@ nvfx_fragprog_parse_instruction(struct nvfx_fpc *fpc,
       insn.cc_test = NVFX_COND_LT;
       nvfx_fp_emit(fpc, insn);
       break;
-   /* the bias/LOD is src0.w; the RSX reads it from src1.x (games' shaders as
-    * rpcs3 decodes them), there give it in both
+   /* the bias/LOD is src0.w; NV40 class (G70, RSX) reads it from src1.x
+    * (games' shaders as rpcs3 decodes them), give it in both
     */
    case TGSI_OPCODE_TXB:
       nvfx_fp_emit_tex(fpc, nvfx_insn(sat, NVFX_FP_OP_OPCODE_TXB, unit, dst, mask, src[0],
-                                  fpc->fp->rsx ? swz(src[0], W, W, W, W) : none, none));
+                                  fpc->is_nv4x ? swz(src[0], W, W, W, W) : none, none));
       break;
    case TGSI_OPCODE_TXL:
       if(fpc->is_nv4x)
          nvfx_fp_emit_tex(fpc, nvfx_insn(sat, NVFX_FP_OP_OPCODE_TXL_NV40, unit, dst, mask, src[0],
-                                     fpc->fp->rsx ? swz(src[0], W, W, W, W) : none, none));
+                                     swz(src[0], W, W, W, W), none));
       else /* unsupported on nv30, use TEX and hope they like it */
          nvfx_fp_emit_tex(fpc, tex(sat, TEX, unit, dst, mask, src[0], none, none));
       break;
