@@ -491,6 +491,25 @@ nv30_miptree_transfer_unmap(struct pipe_context *pipe,
    FREE(tx);
 }
 
+/* RSX render target formats that must be linear (see nv30_miptree_create);
+ * the state tracker renders into textures without the render target bind
+ * too: luminance and intensity uploads as red
+ */
+static bool
+nv30_miptree_linear_rt(struct pipe_screen *pscreen, enum pipe_format format)
+{
+   const enum pipe_format red =
+      util_format_intensity_to_red(util_format_luminance_to_red(util_format_linear(format)));
+   unsigned hw;
+
+   if (util_format_is_float(format))
+      return true;
+   hw = nv30_format(pscreen, format)->hw;
+   if (hw != NV30_3D_RT_FORMAT_COLOR_B8 && hw != NV30_3D_RT_FORMAT_COLOR_G8B8)
+      hw = nv30_format(pscreen, red)->hw;
+   return hw == NV30_3D_RT_FORMAT_COLOR_B8 || hw == NV30_3D_RT_FORMAT_COLOR_G8B8;
+}
+
 struct pipe_resource *
 nv30_miptree_create(struct pipe_screen *pscreen,
                     const struct pipe_resource *tmpl)
@@ -540,10 +559,7 @@ nv30_miptree_create(struct pipe_screen *pscreen,
     */
    if ((pt->target == PIPE_TEXTURE_RECT) ||
        (pt->bind & PIPE_BIND_SCANOUT) ||
-       ((pt->bind & PIPE_BIND_RENDER_TARGET) && nv30_screen(pscreen)->base.drm->rsx &&
-        (util_format_is_float(pt->format) ||
-         nv30_format(pscreen, pt->format)->hw == NV30_3D_RT_FORMAT_COLOR_B8 ||
-         nv30_format(pscreen, pt->format)->hw == NV30_3D_RT_FORMAT_COLOR_G8B8)) ||
+       (nv30_screen(pscreen)->base.drm->rsx && nv30_miptree_linear_rt(pscreen, pt->format)) ||
        ((pt->bind & (PIPE_BIND_RENDER_TARGET | PIPE_BIND_DEPTH_STENCIL)) &&
         nv30_screen(pscreen)->base.drm->rsx && pt->width0 < pt->height0 &&
         pt->last_level >= util_logbase2(pt->width0)) ||
