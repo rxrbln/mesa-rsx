@@ -77,6 +77,7 @@ nv30_miptree_destroy(struct pipe_screen *pscreen, struct pipe_resource *pt)
 
    nv30_zcull_release(nv30_screen(pscreen), mt);
    nv30_tile_release(pscreen, mt);
+   nouveau_fence_ref(NULL, &mt->base.fence, nouveau_screen(pscreen));
    nouveau_bo_ref(NULL, &mt->base.bo);
    FREE(mt);
 }
@@ -168,6 +169,8 @@ nv30_resource_copy_region(struct pipe_context *pipe,
                        src_box->width, src_box->height, &dst);
 
    nv30_transfer_rect(nv30, NEAREST, &src, &dst);
+   nv30_tile_fence(nv30, srcres);
+   nv30_tile_fence(nv30, dstres);
 }
 
 static void
@@ -218,6 +221,8 @@ nv30_resource_resolve(struct nv30_context *nv30,
          nv30_transfer_rect(nv30, BILINEAR, &src, &dst);
       }
    }
+   nv30_tile_fence(nv30, info->src.resource);
+   nv30_tile_fence(nv30, info->dst.resource);
 }
 
 /* no stencil export on NV30/NV40: the stencil part of a blit on the CPU,
@@ -438,6 +443,7 @@ nv30_miptree_transfer_map(struct pipe_context *pipe, struct pipe_resource *pt,
       tx->img.z = z;
       tx->img.offset = offset;
       tx->tmp.offset = 0;
+      nv30_tile_fence(nv30, pt);
    }
 
    if (tx->tmp.bo->map) {
@@ -484,6 +490,7 @@ nv30_miptree_transfer_unmap(struct pipe_context *pipe,
             tx->img.offset += mt->layer_size;
          tx->tmp.offset += tx->base.layer_stride;
       }
+      nv30_tile_fence(nv30, &mt->base.base);
 
       /* Allow the copies above to finish executing before freeing the source */
       nouveau_fence_work(nv30->base.fence,
@@ -695,6 +702,7 @@ nv30_miptree_relayout_linear(struct nv30_context *nv30, struct pipe_resource *pt
    mt->zcull = -1;
    if (tile_pitch)
       nv30_tile_bind(pscreen, mt);
+   nv30_tile_fence(nv30, pt);
    nv30_miptree_written(pt);
    return true;
 }
@@ -781,6 +789,7 @@ nv30_miptree_surface_new(struct pipe_context *pipe,
 static void
 nv30_miptree_surface_del(struct pipe_context *pipe, struct pipe_surface *ps)
 {
+   nv30_tile_fence(nv30_context(pipe), ps->texture);
    pipe_resource_reference(&ps->texture, NULL);
    FREE(ps);
 }

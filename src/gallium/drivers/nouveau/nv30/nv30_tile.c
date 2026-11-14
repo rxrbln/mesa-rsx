@@ -75,12 +75,49 @@ nv30_tile_bind(struct pipe_screen *pscreen, struct nv30_miptree *mt)
                                   &req, sizeof(req)) ? -1 : (int)req.index;
 }
 
+/* the commands queued so far use @pt: its tile region stays until they ran */
+void
+nv30_tile_fence(struct nv30_context *nv30, struct pipe_resource *pt)
+{
+   if (nv30->base.fence && pt && pt->target != PIPE_BUFFER && nv30_miptree(pt)->tile >= 0)
+      nouveau_fence_ref(nv30->base.fence, &nv30_miptree(pt)->base.fence, &nv30->screen->base);
+}
+
+struct nv30_tile_unbind_work {
+   int fd;
+   struct drm_ps3rsx_tile_unbind req;
+};
+
+static void
+nv30_tile_unbind_work(void *data)
+{
+   struct nv30_tile_unbind_work *work = data;
+
+   drmCommandWrite(work->fd, DRM_PS3RSX_TILE_UNBIND, &work->req, sizeof(work->req));
+   FREE(work);
+}
+
+/* unbound once the commands using it ran: a copy from it still queued
+ * reads the raw tiled memory otherwise
+ */
 void
 nv30_tile_release(struct pipe_screen *pscreen, struct nv30_miptree *mt)
 {
    struct drm_ps3rsx_tile_unbind req = { .index = mt->tile };
+   struct nv30_tile_unbind_work *work;
+   const int fd = nv30_screen(pscreen)->base.drm->fd;
 
-   if (mt->tile >= 0)
-      drmCommandWrite(nv30_screen(pscreen)->base.drm->fd, DRM_PS3RSX_TILE_UNBIND, &req, sizeof(req));
+   if (mt->tile < 0)
+      return;
    mt->tile = -1;
+
+   work = CALLOC_STRUCT(nv30_tile_unbind_work);
+   if (!work) {
+      drmCommandWrite(fd, DRM_PS3RSX_TILE_UNBIND, &req, sizeof(req));
+      return;
+   }
+   work->fd = fd;
+   work->req = req;
+   if (!nouveau_fence_work(mt->base.fence, nv30_tile_unbind_work, work))
+      nv30_tile_unbind_work(work);
 }

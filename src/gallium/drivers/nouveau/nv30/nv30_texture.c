@@ -402,6 +402,7 @@ nv30_sampler_view_destroy(struct pipe_context *pipe,
 
    if (sv->vtx_view)
       pipe->sampler_view_destroy(pipe, sv->vtx_view);
+   nv30_tile_fence(nv30_context(pipe), view->texture);
    pipe_resource_reference(&view->texture, NULL);
    FREE(view);
 }
