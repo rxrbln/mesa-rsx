@@ -185,6 +185,8 @@ nv30_fragprog_key(struct nv30_context *nv30, const struct nv30_fragprog *fp,
           nv30_fragtex_depth_read(sv, nv30->fragprog.samplers[unit])) {
          key->depth_read |= 1u << unit;
          key->depth_z16 |= sv->depth_z16 << unit;
+         key->depth_filtered |= (!sv->depth_z16 &&
+                                 nv30_sampler_filtered(nv30->fragprog.samplers[unit])) << unit;
          key->depth_swz[unit] = sv->pipe.swizzle_r | sv->pipe.swizzle_g << 3 |
                                 sv->pipe.swizzle_b << 6 | sv->pipe.swizzle_a << 9;
       } else if (sv && sv->fp_remap) {

@@ -332,6 +332,10 @@ nvfx_fp_emit_tex(struct nvfx_fpc *fpc, struct nvfx_insn insn)
    d = nvfx_src(temp(fpc));
    if (fpc->fp->key.depth_z16 & (1u << insn.unit)) {
       d = swz(t, Y, Y, Y, Y);
+   } else if (fpc->fp->key.depth_filtered & (1u << insn.unit)) {
+      /* blended bytes: unrounded, the sum is the blend of the depths */
+      nvfx_fp_emit(fpc, arith(0, DP3, d.reg, NVFX_FP_MASK_X, swz(t, W, X, Y, Y),
+                              nvfx_src(nvfx_fp_imm(fpc, 65536.0f * k, 256.0f * k, k, 0)), none));
    } else {
       /* the bytes come back at FP16 precision: rounded to 1/255 steps first */
       struct nvfx_src b = nvfx_src(temp(fpc));

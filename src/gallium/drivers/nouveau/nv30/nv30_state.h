@@ -89,6 +89,16 @@ nv30_fragtex_depth_read(const struct nv30_sampler_view *sv, const struct nv30_sa
    return sv && ss && sv->depth_fmt && ss->pipe.compare_mode != PIPE_TEX_COMPARE_R_TO_TEXTURE;
 }
 
+/* a sampler blending texels or levels */
+static inline bool
+nv30_sampler_filtered(const struct nv30_sampler_state *ss)
+{
+   return ss->pipe.min_img_filter != PIPE_TEX_FILTER_NEAREST ||
+          ss->pipe.mag_img_filter != PIPE_TEX_FILTER_NEAREST ||
+          ss->pipe.min_mip_filter == PIPE_TEX_MIPFILTER_LINEAR ||
+          ss->pipe.max_anisotropy > 1;
+}
+
 struct nv30_shader_reloc {
    unsigned location;
    int target;
@@ -149,6 +159,7 @@ struct nv30_fragprog_key {
    bool color_broadcast;	/* color 0 to all of several render targets */
    uint32_t depth_read;		/* units sampling depth values (Z24 as bytes) */
    uint32_t depth_z16;		/* of them Z16 (as X16) */
+   uint32_t depth_filtered;	/* of them Z24 filtered: bytes combined unrounded */
    uint16_t depth_swz[PIPE_MAX_SAMPLERS];	/* their view swizzles */
    uint32_t fp_remap;		/* units swizzled by the program (RSX) */
    uint16_t fp_swz[PIPE_MAX_SAMPLERS];	/* nv30_sampler_view::fp_swz */
