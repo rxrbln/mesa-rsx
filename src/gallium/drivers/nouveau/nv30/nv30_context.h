@@ -184,6 +184,7 @@ nv30_fragprog_word(uint32_t insn)
 }
 
 void nv30_zcull_validate(struct nv30_context *nv30);
+bool nv30_render_condition_passes(struct nv30_context *nv30);
 void nv30_zcull_clear(struct nv30_context *nv30, bool depth, bool stencil);
 void nv30_zcull_touch(struct nv30_context *nv30, struct pipe_resource *pt);
 void nv30_zcull_release(struct nv30_screen *screen, struct nv30_miptree *mt);

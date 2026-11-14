@@ -71,6 +71,26 @@ pack_zeta(enum pipe_format format, double depth, unsigned stencil)
    return zuint >> 16;
 }
 
+/* CLEAR_SURFACE ignores the hardware render condition (SET_RENDER_ENABLE):
+ * evaluate it here, as softpipe does; no result yet without waiting renders
+ */
+bool
+nv30_render_condition_passes(struct nv30_context *nv30)
+{
+   struct pipe_context *pipe = &nv30->base.pipe;
+   union pipe_query_result result = { 0 };
+   bool wait;
+
+   if (!nv30->render_cond_query)
+      return true;
+   wait = nv30->render_cond_mode == PIPE_RENDER_COND_WAIT ||
+          nv30->render_cond_mode == PIPE_RENDER_COND_BY_REGION_WAIT;
+   if (!pipe->get_query_result(pipe, nv30->render_cond_query, wait, &result))
+      return true;
+   /* u64 covers the boolean results too, on either byte order */
+   return (result.u64 == 0) == nv30->render_cond_cond;
+}
+
 static void
 nv30_clear(struct pipe_context *pipe, unsigned buffers,
            uint32_t color_clear_mask, uint8_t stencil_clear_mask,
@@ -82,6 +102,9 @@ nv30_clear(struct pipe_context *pipe, unsigned buffers,
    struct pipe_framebuffer_state *fb = &nv30->framebuffer;
    uint32_t colr = 0, zeta = 0, mode = 0;
    unsigned i;
+
+   if (!nv30_render_condition_passes(nv30))
+      return;
 
    /* CLEAR_SURFACE takes no float color, the RSX raises STATE_INVALID: draw */
    for (i = 0; (buffers & PIPE_CLEAR_COLOR) && i < fb->nr_cbufs; i++) {
@@ -204,6 +227,9 @@ nv30_clear_render_target(struct pipe_context *pipe, struct pipe_surface *ps,
    struct nouveau_object *eng3d = nv30->screen->eng3d;
    uint32_t rt_format;
 
+   if (render_condition_enabled && !nv30_render_condition_passes(nv30))
+      return;
+
    if (util_format_is_float(ps->format)) {
       nv30_blitter_save(nv30);
       util_blitter_clear_render_target(nv30->blitter, ps, color, x, y, w, h);
@@ -271,6 +297,9 @@ nv30_clear_depth_stencil(struct pipe_context *pipe, struct pipe_surface *ps,
    struct nouveau_pushbuf *push = nv30->base.pushbuf;
    struct nouveau_object *eng3d = nv30->screen->eng3d;
    uint32_t rt_format, mode = 0;
+
+   if (render_condition_enabled && !nv30_render_condition_passes(nv30))
+      return;
 
    nv30_surface_init(sf, ps->texture, ps);
    nv30_miptree_written(ps->texture);
