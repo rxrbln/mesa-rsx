@@ -462,6 +462,10 @@ nouveau_screen_init(struct nouveau_screen *screen, struct nouveau_device *dev)
                                        NOUVEAU_BO_GART | NOUVEAU_BO_MAP,
                                        &mm_config);
    screen->mm_VRAM = nouveau_mm_create(dev, NOUVEAU_BO_VRAM, &mm_config);
+   /* 4 MiB slabs of 1 MiB stream buffers would fill the small RSX GART */
+   if (screen->drm->rsx && screen->mm_GART)
+      nouveau_mm_set_max_slab_size(screen->mm_GART,
+                                   1u << util_logbase2(dev->gart_size / 16));
 
    return 0;
 

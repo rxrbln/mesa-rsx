@@ -17,6 +17,9 @@ nouveau_mm_create(struct nouveau_device *, uint32_t domain,
                   union nouveau_bo_config *);
 
 extern void
+nouveau_mm_set_max_slab_size(struct nouveau_mman *, uint32_t size);
+
+extern void
 nouveau_mm_destroy(struct nouveau_mman *);
 
 extern struct nouveau_mm_allocation *

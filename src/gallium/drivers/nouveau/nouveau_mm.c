@@ -39,6 +39,7 @@ struct nouveau_mman {
    uint32_t domain;
    union nouveau_bo_config config;
    uint64_t allocated;
+   uint32_t max_slab_size;
 };
 
 struct mm_slab {
@@ -124,7 +125,8 @@ mm_slab_new(struct nouveau_mman *cache, struct mm_bucket *bucket, int chunk_orde
 {
    struct mm_slab *slab;
    int words, ret;
-   const uint32_t size = mm_default_slab_size(chunk_order);
+   const uint32_t size = MIN2(mm_default_slab_size(chunk_order),
+                              MAX2(1u << chunk_order, cache->max_slab_size));
 
    simple_mtx_assert_locked(&bucket->lock);
 
@@ -265,6 +267,7 @@ nouveau_mm_create(struct nouveau_device *dev, uint32_t domain,
    cache->domain = domain;
    cache->config = *config;
    cache->allocated = 0;
+   cache->max_slab_size = UINT32_MAX;
 
    for (i = 0; i < MM_NUM_BUCKETS; ++i) {
       list_inithead(&cache->bucket[i].free);
@@ -274,6 +277,13 @@ nouveau_mm_create(struct nouveau_device *dev, uint32_t domain,
    }
 
    return cache;
+}
+
+/* slabs of at most @size bytes, a larger chunk gets a slab of its own */
+void
+nouveau_mm_set_max_slab_size(struct nouveau_mman *cache, uint32_t size)
+{
+   cache->max_slab_size = size;
 }
 
 static inline void
