@@ -23,6 +23,8 @@
  *
  */
 
+#include "util/format/u_format.h"
+#include "util/format_srgb.h"
 #include "util/u_inlines.h"
 
 #include "nv_object.xml.h"
@@ -51,6 +53,34 @@ nv30_fragtex_swizzle(const struct nv30_sampler_view *sv, const struct nv30_sampl
          swz = (swz & ~(3u << shift)) | ((ss->pipe.compare_func == PIPE_FUNC_ALWAYS) << shift);
    }
    return swz;
+}
+
+/* the RSX passes the border color through the remap and sRGB decoding:
+ * each channel goes to the component the format reads it from
+ * (nv30_sampler_view::bcol_src), float formats take red and blue the other
+ * way round
+ */
+static uint32_t
+nv30_fragtex_border(const struct nv30_sampler_view *sv, const struct nv30_sampler_state *ss)
+{
+   static const unsigned shift[4] = { 24, 16, 8, 0 };
+   uint32_t bcol = 0;
+   unsigned k;
+
+   for (k = 0; k < 4; k++) {
+      const unsigned ch = (sv->bcol_src >> (3 * k)) & 7;
+      float c;
+
+      if (ch > 3)
+         continue;
+      c = ss->pipe.border_color.f[ch];
+      if (ch < 3 && util_format_is_srgb(sv->pipe.format))
+         c = util_format_linear_to_srgb_float(c);
+      bcol |= (uint32_t)float_to_ubyte(c) << shift[k];
+   }
+   if (util_format_is_float(sv->pipe.format))
+      bcol = (bcol & 0xff00ff00) | (bcol >> 16 & 0xff) | (bcol & 0xff) << 16;
+   return bcol;
 }
 
 void
@@ -167,7 +197,8 @@ nv30_fragtex_validate(struct nv30_context *nv30)
                                                             nv30_fragtex_swizzle(sv, ss));
          PUSH_DATA (push, filter);
          PUSH_DATA (push, sv->npot_size0);
-         PUSH_DATA (push, ss->bcol);
+         PUSH_DATA (push, sv->bcol_src && ss->pipe.compare_mode != PIPE_TEX_COMPARE_R_TO_TEXTURE ?
+                          nv30_fragtex_border(sv, ss) : ss->bcol);
          BEGIN_NV04(push, NV30_3D(TEX_FILTER_OPTIMIZATION(unit)), 1);
          PUSH_DATA (push, nv30->config.filter);
       } else {

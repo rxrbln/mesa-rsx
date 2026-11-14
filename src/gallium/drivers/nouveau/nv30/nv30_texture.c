@@ -316,6 +316,26 @@ nv30_sampler_view_create(struct pipe_context *pipe, struct pipe_resource *pt,
       so->swz = (so->swz & ~0xffffu) | 0xaae4;
    }
 
+   /* the border color as the format's channels map to the components */
+   if (nv30_context(pipe)->screen->base.drm->rsx && !util_format_is_depth_or_stencil(tmpl->format)) {
+      unsigned ch, k, set = 0;
+
+      so->bcol_src = 0x0fff;
+      for (ch = 0; ch < 4; ch++) {
+         if ((fmt->swz[ch].src << NV30_3D_TEX_SWIZZLE_S0_W__SHIFT) != NV30_3D_TEX_SWIZZLE_S0_W_S1)
+            continue;
+         k = fmt->swz[ch].cmp;
+         if (swap_la && (k == 0 || k == 3))
+            k = 3 - k;
+         if (swap_rg && (k == 1 || k == 2))
+            k = 3 - k;
+         if (!(set & (1u << k))) {
+            set |= 1u << k;
+            so->bcol_src = (so->bcol_src & ~(7u << (3 * k))) | ch << (3 * k);
+         }
+      }
+   }
+
    /* apparently, we need to ignore the t coordinate for 1D textures to
     * fix piglit tex1d-2dborder
     */

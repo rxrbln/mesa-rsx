@@ -73,6 +73,10 @@ struct nv30_sampler_view {
     */
    bool fp_remap;
    uint16_t fp_swz;
+   /* RSX: GL border channel of each A-R-G-B component, 3 bits each (> 3 none);
+    * 0 keeps the sampler's border color
+    */
+   uint16_t bcol_src;
    /* RGBA32F copy for the vertex texture units, which fetch nothing else */
    struct pipe_sampler_view *vtx_view;
    unsigned vtx_serial;
