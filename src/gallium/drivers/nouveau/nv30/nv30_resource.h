@@ -56,6 +56,8 @@ nv30_miptree_written(struct pipe_resource *pt)
 unsigned nv30_tile_pitch(struct pipe_screen *pscreen, const struct pipe_resource *pt, unsigned pitch);
 void nv30_tile_bind(struct pipe_screen *pscreen, struct nv30_miptree *mt);
 void nv30_tile_release(struct pipe_screen *pscreen, struct nv30_miptree *mt);
+struct nv30_context;
+bool nv30_miptree_relayout_linear(struct nv30_context *nv30, struct pipe_resource *pt);
 
 static inline struct nv30_miptree *
 nv30_miptree(struct pipe_resource *pt)
