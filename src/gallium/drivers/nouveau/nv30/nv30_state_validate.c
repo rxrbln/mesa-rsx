@@ -230,11 +230,11 @@ nv30_validate_stipple(struct nv30_context *nv30)
    unsigned i;
 
    BEGIN_NV04(push, NV30_3D(POLYGON_STIPPLE_PATTERN(0)), 32);
-   if (!nv30->screen->base.drm->rsx) {
+   if (nv30->screen->eng3d->oclass < NV40_3D_CLASS) {
       PUSH_DATAp(push, nv30->stipple.stipple, 32);
       return;
    }
-   /* the RSX takes the leftmost pixel of each byte from its low bit */
+   /* NV40 class (G70, RSX) takes the leftmost pixel of each byte from its low bit */
    for (i = 0; i < 32; i++)
       PUSH_DATA (push, util_bswap32(util_bitreverse(nv30->stipple.stipple[i])));
 }
