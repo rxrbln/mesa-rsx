@@ -227,9 +227,16 @@ static void
 nv30_validate_stipple(struct nv30_context *nv30)
 {
    struct nouveau_pushbuf *push = nv30->base.pushbuf;
+   unsigned i;
 
    BEGIN_NV04(push, NV30_3D(POLYGON_STIPPLE_PATTERN(0)), 32);
-   PUSH_DATAp(push, nv30->stipple.stipple, 32);
+   if (!nv30->screen->base.drm->rsx) {
+      PUSH_DATAp(push, nv30->stipple.stipple, 32);
+      return;
+   }
+   /* the RSX takes the leftmost pixel of each byte from its low bit */
+   for (i = 0; i < 32; i++)
+      PUSH_DATA (push, util_bswap32(util_bitreverse(nv30->stipple.stipple[i])));
 }
 
 static void
