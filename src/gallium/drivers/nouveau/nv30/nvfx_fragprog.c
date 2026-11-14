@@ -716,6 +716,9 @@ nvfx_fragprog_parse_instruction(struct nvfx_fpc *fpc,
       }
       break;
    case TGSI_OPCODE_DDY:
+      /* the RSX DDY follows the inverted window origin, TGSI's runs top down */
+      if (fpc->fp->rsx && (fpc->fp->coord_conventions & NV30_3D_COORD_CONVENTIONS_ORIGIN_INVERTED))
+         src[0] = neg(src[0]);
       if (mask & (NVFX_FP_MASK_Z | NVFX_FP_MASK_W)) {
          tmp = nvfx_src(temp(fpc));
          nvfx_fp_emit(fpc, arith(sat, DDY, tmp.reg, NVFX_FP_MASK_X | NVFX_FP_MASK_Y, swz(src[0], Z, W, Z, W), none, none));
