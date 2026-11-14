@@ -80,7 +80,8 @@ nv30_init_shader_caps(struct nv30_screen *screen)
    caps->max_alu_instructions =
    caps->max_tex_instructions =
    caps->max_tex_indirections = 4096;
-   caps->max_inputs = 8; /* should be possible to do 10 with nv4x */
+   /* the RSX has COL0, COL1 and FOGC besides TC0-8 (nvfx_fragprog_assign_generic) */
+   caps->max_inputs = (eng3d->oclass >= NV40_3D_CLASS && screen->base.drm->rsx) ? 10 : 8;
    caps->max_outputs = 4;
    caps->max_const_buffer0_size =
       ((eng3d->oclass >= NV40_3D_CLASS) ? 224 : 32) * sizeof(float[4]);

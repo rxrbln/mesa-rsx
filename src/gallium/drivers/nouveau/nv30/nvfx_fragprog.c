@@ -1048,7 +1048,8 @@ static bool
 nvfx_fragprog_assign_generic(struct nvfx_fpc *fpc,
                              const struct tgsi_full_declaration *fdec)
 {
-   unsigned num_texcoords = fpc->is_nv4x ? 10 : 8;
+   /* RSX vertex programs write TC9 in the point size register, not as output 16 */
+   unsigned num_texcoords = fpc->is_nv4x ? (fpc->fp->rsx ? 9 : 10) : 8;
    unsigned idx = fdec->Range.First;
    unsigned hw;
 
