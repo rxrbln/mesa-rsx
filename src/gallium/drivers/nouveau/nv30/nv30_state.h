@@ -152,6 +152,7 @@ struct nv30_fragprog_key {
    uint32_t fp_remap;		/* units swizzled by the program (RSX) */
    uint16_t fp_swz[PIPE_MAX_SAMPLERS];	/* nv30_sampler_view::fp_swz */
    unsigned alpha_func;		/* PIPE_FUNC_* + 1: alpha test by KIL (RSX FP32) */
+   bool fp32_out;		/* RSX FP32 color surface: colors from R0, R2-R4 */
    float alpha_ref;
 };
 

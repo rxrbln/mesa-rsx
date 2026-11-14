@@ -125,19 +125,25 @@ nv30_rt_remap(struct nv30_context *nv30)
    }
 }
 
-/* the RSX has no alpha test on FP32 color surfaces */
-bool
-nv30_alpha_test_in_fp(struct nv30_context *nv30)
+/* an RSX FP32 color surface */
+static bool
+nv30_rt_fp32(struct nv30_context *nv30)
 {
    const struct pipe_framebuffer_state *fb = &nv30->framebuffer;
    unsigned hw;
 
-   if (!nv30->screen->base.drm->rsx || !nv30->zsa || !nv30->zsa->pipe.alpha_enabled ||
-       !fb->nr_cbufs || !fb->cbufs[0].texture)
+   if (!nv30->screen->base.drm->rsx || !fb->nr_cbufs || !fb->cbufs[0].texture)
       return false;
    hw = nv30_format(&nv30->screen->base.base, fb->cbufs[0].format)->hw;
    return hw == NV30_3D_RT_FORMAT_COLOR_A32B32G32R32_FLOAT ||
           hw == NV30_3D_RT_FORMAT_COLOR_R32_FLOAT;
+}
+
+/* the RSX has no alpha test on FP32 color surfaces */
+bool
+nv30_alpha_test_in_fp(struct nv30_context *nv30)
+{
+   return nv30->zsa && nv30->zsa->pipe.alpha_enabled && nv30_rt_fp32(nv30);
 }
 
 /* the hardware generates point coordinates from the upper left only */
@@ -150,6 +156,8 @@ nv30_fragprog_key(struct nv30_context *nv30, const struct nv30_fragprog *fp,
 
    memset(key, 0, sizeof(*key));
    key->rt_remap = nv30_rt_remap(nv30);
+   /* FP16 color exports lose FP32 precision and range */
+   key->fp32_out = nv30_rt_fp32(nv30);
    key->pcoord_flip = rast && rast->point_quad_rasterization &&
                       rast->sprite_coord_mode == PIPE_SPRITE_COORD_LOWER_LEFT;
    /* the RSX with GCM's render target modes only: several targets are MRT,

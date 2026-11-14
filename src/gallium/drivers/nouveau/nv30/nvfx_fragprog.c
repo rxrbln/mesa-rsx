@@ -19,6 +19,9 @@
 #include "nv30/nvfx_shader.h"
 #include "nv30/nv30_state.h"
 
+/* libgcm CELL_GCM_SHADER_CONTROL_32_BITS_EXPORTS */
+#define NV40_3D_FP_CONTROL_FP32_EXPORTS 0x00000040
+
 struct nvfx_fpc {
    struct nv30_fragprog *fp;
 
@@ -104,7 +107,11 @@ emit_src(struct nvfx_fpc *fpc, int pos, struct nvfx_src src)
       hw[0] |= (src.reg.index << NVFX_FP_OP_INPUT_SRC_SHIFT);
       break;
    case NVFXSR_OUTPUT:
-      sr |= NVFX_FP_REG_SRC_HALF;
+      /* FP16 exports: color output hw is half register 2 * hw */
+      if (!fp->key.fp32_out && src.reg.index != 1) {
+         sr |= NVFX_FP_REG_SRC_HALF;
+         src.reg.index <<= 1;
+      }
       FALLTHROUGH;
    case NVFXSR_TEMP:
       sr |= (NVFX_FP_REG_TYPE_TEMP << NVFX_FP_REG_TYPE_SHIFT);
@@ -175,7 +182,7 @@ emit_dst(struct nvfx_fpc *fpc, struct nvfx_reg dst)
    case NVFXSR_OUTPUT:
       if (dst.index == 1)
          fp->fp_control |= 0x0000000e;
-      else {
+      else if (!fp->key.fp32_out) {
          hw[0] |= NVFX_FP_OP_OUT_REG_HALF;
          dst.index <<= 1;
       }
@@ -1260,8 +1267,7 @@ _nvfx_fragprog_translate(uint16_t oclass, struct nv30_fragprog *fp, struct util_
       const bool g8b8 = fp->key.rt_remap == NV30_RT_REMAP_G8B8;
 
       u_foreach_bit(hw, fpc->color_outputs) {
-         /* result hw is written as half register 2 * hw */
-         struct nvfx_src res = nvfx_src(nvfx_reg(NVFXSR_OUTPUT, hw * 2));
+         struct nvfx_src res = nvfx_src(nvfx_reg(NVFXSR_OUTPUT, hw));
 
          if (g8b8)
             nvfx_fp_emit(fpc, arith(0, MOV, nvfx_reg(NVFXSR_OUTPUT, hw),
@@ -1283,6 +1289,8 @@ _nvfx_fragprog_translate(uint16_t oclass, struct nv30_fragprog *fp, struct util_
       fp->fp_control |= (fpc->num_regs-1)/2;
    else
       fp->fp_control |= fpc->num_regs << NV40_3D_FP_CONTROL_TEMP_COUNT__SHIFT;
+   if (fp->key.fp32_out)
+      fp->fp_control |= NV40_3D_FP_CONTROL_FP32_EXPORTS;
 
    /* Terminate final instruction */
    if(fp->insn)
