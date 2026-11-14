@@ -90,7 +90,7 @@ nv30_validate_fb(struct nv30_context *nv30)
    if (nv30->state.rt_enable) {
       int off = nv30_surface(nv30->fb_cbufs[0])->offset & 63;
       if (off) {
-         x += off / (util_format_get_blocksize(nv30->fb_cbufs[0]->format) * 2);
+         nv30_unaligned_origin(off, util_format_get_blocksize(nv30->fb_cbufs[0]->format), &x, &y);
          w  = 16;
          h  = 2;
       }
@@ -98,7 +98,7 @@ nv30_validate_fb(struct nv30_context *nv30)
       /* the same for a depth buffer alone: Z16 2x2 and 1x1, Z24 1x1 levels */
       int off = nv30_surface(nv30->fb_zsbuf)->offset & 63;
       if (off) {
-         x += off / (util_format_get_blocksize(fb->zsbuf.format) * 2);
+         nv30_unaligned_origin(off, util_format_get_blocksize(fb->zsbuf.format), &x, &y);
          w  = 16;
          h  = 2;
       }

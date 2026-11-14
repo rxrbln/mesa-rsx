@@ -46,6 +46,18 @@ struct nv30_miptree {
    unsigned serial;	/* counts writes, for copies of the contents */
 };
 
+/* a small swizzled surface @off bytes after a 64 byte boundary drawn as part
+ * of a swizzled 16x2 window from there: its origin in the window
+ */
+static inline void
+nv30_unaligned_origin(unsigned off, unsigned cpp, int *x, int *y)
+{
+   const unsigned m = off / cpp;
+
+   *x += (m & 1) | (m >> 2) << 1;
+   *y += (m >> 1) & 1;
+}
+
 static inline void
 nv30_miptree_written(struct pipe_resource *pt)
 {

@@ -204,7 +204,7 @@ nv30_transfer_rect_blit(XFER_ARGS)
     */
    int off = dst->offset & 63;
    if (off) {
-      x += off / (dst->cpp * 2);
+      nv30_unaligned_origin(off, dst->cpp, &x, &y);
       w  = 16;
       h  = 2;
    }
