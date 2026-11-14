@@ -216,6 +216,11 @@ nv30_vertprog_validate(struct nv30_context *nv30)
          PUSH_DATA (push, vp->or | fp->vp_or);
          BEGIN_NV04(push, NV30_3D(ENGINE), 1);
          PUSH_DATA (push, 0x00000011);
+         /* the RSX takes the point size of the vertex program with this */
+         if (nv30->screen->base.drm->rsx) {
+            BEGIN_NV04(push, NV30_3D(POINT_PARAMETERS_ENABLE), 1);
+            PUSH_DATA (push, !!(vp->or & (1 << 5)));
+         }
       }
    }
 }
