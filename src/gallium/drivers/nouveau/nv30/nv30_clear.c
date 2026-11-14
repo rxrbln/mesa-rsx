@@ -63,9 +63,13 @@ pack_rgba(enum pipe_format format, const float *rgba)
 }
 
 static inline uint32_t
-pack_zeta(enum pipe_format format, double depth, unsigned stencil)
+pack_zeta(enum pipe_format format, double depth, unsigned stencil, bool rsx)
 {
    uint32_t zuint = (uint32_t)(depth * 4294967295.0);
+
+   /* the RSX rasterizes Z24 as depth * 2^24, clamped: clears must match for EQUAL */
+   if (rsx && format != PIPE_FORMAT_Z16_UNORM)
+      zuint = MIN2((uint32_t)(depth * 16777216.0), 0xffffff) << 8;
    if (format != PIPE_FORMAT_Z16_UNORM)
       return (zuint & 0xffffff00) | (stencil & 0xff);
    return zuint >> 16;
@@ -161,7 +165,7 @@ nv30_clear(struct pipe_context *pipe, unsigned buffers,
    }
 
    if (fb->zsbuf.texture) {
-      zeta = pack_zeta(fb->zsbuf.format, depth, stencil);
+      zeta = pack_zeta(fb->zsbuf.format, depth, stencil, nv30->screen->base.drm->rsx);
       if (buffers & PIPE_CLEAR_DEPTH)
          mode |= NV30_3D_CLEAR_BUFFERS_DEPTH;
       if (buffers & PIPE_CLEAR_STENCIL) {
@@ -347,7 +351,7 @@ nv30_clear_depth_stencil(struct pipe_context *pipe, struct pipe_surface *ps,
    PUSH_DATA (push, (h << 16) | y);
 
    BEGIN_NV04(push, NV30_3D(CLEAR_DEPTH_VALUE), 1);
-   PUSH_DATA (push, pack_zeta(ps->format, depth, stencil));
+   PUSH_DATA (push, pack_zeta(ps->format, depth, stencil, nv30->screen->base.drm->rsx));
    BEGIN_NV04(push, NV30_3D(CLEAR_BUFFERS), 1);
    PUSH_DATA (push, mode);
 

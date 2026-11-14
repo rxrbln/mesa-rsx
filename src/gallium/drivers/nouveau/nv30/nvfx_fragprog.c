@@ -305,11 +305,21 @@ nvfx_fp_emit_tex(struct nvfx_fpc *fpc, struct nvfx_insn insn)
    insn.sat = 0;
    nvfx_fp_emit(fpc, insn);
    d = nvfx_src(temp(fpc));
-   if (fpc->fp->key.depth_z16 & (1u << insn.unit))
+   if (fpc->fp->key.depth_z16 & (1u << insn.unit)) {
       d = swz(t, Y, Y, Y, Y);
-   else
-      nvfx_fp_emit(fpc, arith(0, DP3, d.reg, NVFX_FP_MASK_X, swz(t, W, X, Y, Y),
-                              nvfx_src(nvfx_fp_imm(fpc, 65536.0f * k, 256.0f * k, k, 0)), none));
+   } else {
+      /* the bytes come back at FP16 precision: rounded to 1/255 steps first */
+      struct nvfx_src b = nvfx_src(temp(fpc));
+      struct nvfx_src r = nvfx_src(nvfx_fp_imm(fpc, 255.0f, 0.5f, 0, 0));
+
+      nvfx_fp_emit(fpc, arith(0, MAD, b.reg, NVFX_FP_MASK_X | NVFX_FP_MASK_Y | NVFX_FP_MASK_Z,
+                              swz(t, W, X, Y, Y), swz(r, X, X, X, X), swz(r, Y, Y, Y, Y)));
+      nvfx_fp_emit(fpc, arith(0, FLR, b.reg, NVFX_FP_MASK_X | NVFX_FP_MASK_Y | NVFX_FP_MASK_Z,
+                              b, none, none));
+      nvfx_fp_emit(fpc, arith(0, DP3, d.reg, NVFX_FP_MASK_X, b,
+                              nvfx_src(nvfx_fp_imm(fpc, 65536.0f * k / 255.0f, 256.0f * k / 255.0f,
+                                                   k / 255.0f, 0)), none));
+   }
 
    /* depth is the format's x, y and z read 0, w 1 */
    swizzle = fpc->fp->key.depth_swz[insn.unit];
