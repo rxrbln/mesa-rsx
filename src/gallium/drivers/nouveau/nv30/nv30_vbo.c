@@ -578,6 +578,12 @@ nv30_draw_elements(struct nv30_context *nv30, bool shorten,
          pipe_resource_reference(&upload, NULL);
          return;
       }
+      /* the state validation fenced the buffers before this one: a buffer
+       * update right after the draw would overwrite the indices it reads */
+      if (res->mm) {
+         nouveau_fence_ref(nv30->base.fence, &res->fence, nv30->base.screen);
+         res->status |= NOUVEAU_BUFFER_STATUS_GPU_READING;
+      }
       nv30_prim_space(push, DIV_ROUND_UP(count, 256));
       BEGIN_NV04(push, NV30_3D(VERTEX_BEGIN_END), 1);
       PUSH_DATA (push, prim);
