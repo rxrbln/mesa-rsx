@@ -545,11 +545,11 @@ nv30_transfer_rect_m2mf(XFER_ARGS)
    PUSH_DATA (push, (src->domain == NOUVEAU_BO_VRAM) ? fifo->vram : fifo->gart);
    PUSH_DATA (push, (dst->domain == NOUVEAU_BO_VRAM) ? fifo->vram : fifo->gart);
 
-   /* RSX: a 64 KiB pitch raises PGRAPH DATA_ERROR; rows of that size go one
-    * by one as libgcm's SetTransferData does (pitch 0, up to 0x3fffff bytes)
+   /* a pitch of 32 KiB or more raises PGRAPH DATA_ERROR (RSX, G70); such rows
+    * go one by one as libgcm's SetTransferData does (pitch 0, up to 0x3fffff
+    * bytes)
     */
-   if (nv30->screen->base.drm->rsx &&
-       (src->pitch >= 0x8000 || dst->pitch >= 0x8000 || w * src->cpp >= 0x8000)) {
+   if (src->pitch >= 0x8000 || dst->pitch >= 0x8000 || w * src->cpp >= 0x8000) {
       for (; h; h--) {
          if (!PUSH_SPACE_EX(push, 32, 2, 0) ||
              PUSH_REFN(push, refs, 2))
