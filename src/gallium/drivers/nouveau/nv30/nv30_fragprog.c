@@ -30,6 +30,7 @@
 #include "nv_object.xml.h"
 #include "nv30/nv30-40_3d.xml.h"
 #include "nv30/nv30_context.h"
+#include "nv30/nv30_format.h"
 #include "nv30/nv30_winsys.h"
 #include "nv30/nvfx_shader.h"
 
@@ -124,6 +125,21 @@ nv30_rt_remap(struct nv30_context *nv30)
    }
 }
 
+/* the RSX has no alpha test on FP32 color surfaces */
+bool
+nv30_alpha_test_in_fp(struct nv30_context *nv30)
+{
+   const struct pipe_framebuffer_state *fb = &nv30->framebuffer;
+   unsigned hw;
+
+   if (!nv30->screen->base.drm->rsx || !nv30->zsa || !nv30->zsa->pipe.alpha_enabled ||
+       !fb->nr_cbufs || !fb->cbufs[0].texture)
+      return false;
+   hw = nv30_format(&nv30->screen->base.base, fb->cbufs[0].format)->hw;
+   return hw == NV30_3D_RT_FORMAT_COLOR_A32B32G32R32_FLOAT ||
+          hw == NV30_3D_RT_FORMAT_COLOR_R32_FLOAT;
+}
+
 /* the hardware generates point coordinates from the upper left only */
 static void
 nv30_fragprog_key(struct nv30_context *nv30, const struct nv30_fragprog *fp,
@@ -141,6 +157,10 @@ nv30_fragprog_key(struct nv30_context *nv30, const struct nv30_fragprog *fp,
     */
    key->color_broadcast = nv30->screen->base.drm->rsx && nv30->framebuffer.nr_cbufs > 1 &&
                           fp->info.properties[TGSI_PROPERTY_FS_COLOR0_WRITES_ALL_CBUFS];
+   if (nv30_alpha_test_in_fp(nv30)) {
+      key->alpha_func = nv30->zsa->pipe.alpha_func + 1;
+      key->alpha_ref = nv30->zsa->pipe.alpha_ref_value;
+   }
 
    for (unit = 0; unit < nv30->fragprog.num_textures; unit++) {
       const struct nv30_sampler_view *sv = (void *)nv30->fragprog.textures[unit];

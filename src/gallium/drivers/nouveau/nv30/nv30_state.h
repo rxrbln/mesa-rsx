@@ -151,6 +151,8 @@ struct nv30_fragprog_key {
    uint16_t depth_swz[PIPE_MAX_SAMPLERS];	/* their view swizzles */
    uint32_t fp_remap;		/* units swizzled by the program (RSX) */
    uint16_t fp_swz[PIPE_MAX_SAMPLERS];	/* nv30_sampler_view::fp_swz */
+   unsigned alpha_func;		/* PIPE_FUNC_* + 1: alpha test by KIL (RSX FP32) */
+   float alpha_ref;
 };
 
 /* translated code of a fragment program variant */

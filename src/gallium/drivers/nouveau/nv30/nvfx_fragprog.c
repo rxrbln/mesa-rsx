@@ -1216,6 +1216,43 @@ _nvfx_fragprog_translate(uint16_t oclass, struct nv30_fragprog *fp, struct util_
       }
    }
 
+   /* alpha test of FP32 surfaces: kill unless color 0 alpha passes */
+   if (fp->key.alpha_func) {
+      static const unsigned kill_cond[8] = {
+         [PIPE_FUNC_NEVER] = NVFX_COND_TR, [PIPE_FUNC_LESS] = NVFX_COND_GE,
+         [PIPE_FUNC_EQUAL] = NVFX_COND_NE, [PIPE_FUNC_LEQUAL] = NVFX_COND_GT,
+         [PIPE_FUNC_GREATER] = NVFX_COND_LE, [PIPE_FUNC_NOTEQUAL] = NVFX_COND_EQ,
+         [PIPE_FUNC_GEQUAL] = NVFX_COND_LT, [PIPE_FUNC_ALWAYS] = NVFX_COND_FL,
+      };
+      const struct nvfx_src none = nvfx_src(nvfx_reg(NVFXSR_NONE, 0));
+      const float r = fp->key.alpha_ref;
+      struct nvfx_src a = swz(nvfx_src(nvfx_reg(NVFXSR_OUTPUT, 0)), W, W, W, W);
+      struct nvfx_insn insn;
+
+      const unsigned func = fp->key.alpha_func - 1;
+      unsigned cond = kill_cond[func];
+
+      if (func == PIPE_FUNC_EQUAL || func == PIPE_FUNC_NOTEQUAL) {
+         /* the color input is not FP32 precise (0.4 == 0.4 failed): equal
+          * within 2^-10
+          */
+         struct nvfx_src d = nvfx_src(temp(fpc));
+
+         nvfx_fp_emit(fpc, arith(0, ADD, d.reg, NVFX_FP_MASK_ALL, a,
+                                 neg(nvfx_src(nvfx_fp_imm(fpc, r, r, r, r))), none));
+         insn = arith(0, ADD, none.reg, NVFX_FP_MASK_ALL, abs(d),
+                      neg(nvfx_src(nvfx_fp_imm(fpc, 0x1p-10f, 0x1p-10f, 0x1p-10f, 0x1p-10f))), none);
+         cond = func == PIPE_FUNC_EQUAL ? NVFX_COND_GT : NVFX_COND_LE;
+      } else {
+         insn = arith(0, ADD, none.reg, NVFX_FP_MASK_ALL, a, neg(nvfx_src(nvfx_fp_imm(fpc, r, r, r, r))), none);
+      }
+      insn.cc_update = 1;
+      nvfx_fp_emit(fpc, insn);
+      insn = arith(0, KIL, none.reg, 0, none, none, none);
+      insn.cc_test = cond;
+      nvfx_fp_emit(fpc, insn);
+   }
+
    /* B8 stores blue, G8B8 green and blue (in memory order), from red and
     * red, green */
    if (fp->key.rt_remap) {

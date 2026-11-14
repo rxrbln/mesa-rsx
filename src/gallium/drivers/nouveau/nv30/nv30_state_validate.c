@@ -340,10 +340,30 @@ nv30_validate_zsa(struct nv30_context *nv30)
 
    /* also runs for framebuffer changes, possibly before a ZSA state is bound */
    if (nv30->zsa) {
-      PUSH_SPACE(push, nv30->zsa->size + 6);
+      PUSH_SPACE(push, nv30->zsa->size + 8);
       PUSH_DATAp(push, nv30->zsa->data, nv30->zsa->size);
    } else {
-      PUSH_SPACE(push, 6);
+      PUSH_SPACE(push, 8);
+   }
+
+   /* the RSX takes the alpha reference of FP16 color surfaces as FP16 */
+   if (nv30->zsa && nv30->zsa->pipe.alpha_enabled && nv30->screen->base.drm->rsx &&
+       nv30->framebuffer.nr_cbufs && nv30->framebuffer.cbufs[0].texture) {
+      const unsigned hw = nv30_format(&nv30->screen->base.base,
+                                      nv30->framebuffer.cbufs[0].format)->hw;
+      const float ref = nv30->zsa->pipe.alpha_ref_value;
+
+      if (hw == NV30_3D_RT_FORMAT_COLOR_A16B16G16R16_FLOAT) {
+         BEGIN_NV04(push, NV30_3D(ALPHA_FUNC_REF), 1);
+         PUSH_DATA (push, _mesa_float_to_half(ref));
+      }
+   }
+   /* FP32 surfaces have no alpha test (STATE_INVALID, DATA_ERROR): the
+    * fragment program kills instead
+    */
+   if (nv30_alpha_test_in_fp(nv30)) {
+      BEGIN_NV04(push, NV30_3D(ALPHA_FUNC_ENABLE), 1);
+      PUSH_DATA (push, 0);
    }
 
    /* Without a zeta buffer the zeta surface aliases the color buffer (or a
@@ -448,7 +468,7 @@ static struct state_validate hwtnl_validate_list[] = {
     { nv30_validate_viewport,      NV30_NEW_VIEWPORT },
     { nv30_validate_clip,          NV30_NEW_CLIP | NV30_NEW_RASTERIZER },
     { nv30_fragprog_validate,      NV30_NEW_FRAGPROG | NV30_NEW_FRAGCONST | NV30_NEW_FRAMEBUFFER |
-                                   NV30_NEW_RASTERIZER | NV30_NEW_FRAGTEX },
+                                   NV30_NEW_RASTERIZER | NV30_NEW_FRAGTEX | NV30_NEW_ZSA },
     { nv30_vertprog_validate,      NV30_NEW_VERTPROG | NV30_NEW_VERTCONST |
                                    NV30_NEW_FRAGPROG | NV30_NEW_RASTERIZER },
     { nv30_validate_fragment,      NV30_NEW_FRAMEBUFFER | NV30_NEW_FRAGPROG },
@@ -481,7 +501,7 @@ static struct state_validate swtnl_validate_list[] = {
     { nv30_validate_stipple,       NV30_NEW_STIPPLE },
     { nv30_validate_scissor,       NV30_NEW_SCISSOR | NV30_NEW_RASTERIZER },
     { nv30_fragprog_validate,      NV30_NEW_FRAGPROG | NV30_NEW_FRAGCONST | NV30_NEW_FRAMEBUFFER |
-                                   NV30_NEW_RASTERIZER | NV30_NEW_FRAGTEX },
+                                   NV30_NEW_RASTERIZER | NV30_NEW_FRAGTEX | NV30_NEW_ZSA },
     { nv30_validate_fragment,      NV30_NEW_FRAMEBUFFER | NV30_NEW_FRAGPROG },
     { nv30_fragtex_validate,       NV30_NEW_FRAGTEX },
     {}
