@@ -134,6 +134,11 @@ nv30_fragtex_validate(struct nv30_context *nv30)
          u32 format = sv->fmt | ss->fmt;
          u32 enable = ss->en;
 
+         /* the layout of the view's texture may have changed (nv30_miptree_relayout_linear) */
+         if (eng3d->oclass >= NV40_3D_CLASS)
+            format = (format & ~NV40_3D_TEX_FORMAT_LINEAR) |
+                     (mt->uniform_pitch ? NV40_3D_TEX_FORMAT_LINEAR : 0);
+
          /* handle base_level when not using a mip filter, min/max level
           * is unfortunately ignored by the hardware otherwise
           */
@@ -174,7 +179,7 @@ nv30_fragtex_validate(struct nv30_context *nv30)
             enable |= NV40_3D_TEX_ENABLE_ENABLE;
 
             BEGIN_NV04(push, NV40_3D(TEX_SIZE1(unit)), 1);
-            PUSH_DATA (push, sv->npot_size1);
+            PUSH_DATA (push, (pt->depth0 << 20) | mt->uniform_pitch);
          } else {
             /* this is a tad stupid of the hardware, but there's no non-rcomp
              * z16/z24 texture formats to be had, we have to suffer and lose

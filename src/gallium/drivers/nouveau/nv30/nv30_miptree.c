@@ -663,8 +663,7 @@ nv30_miptree_create(struct pipe_screen *pscreen,
 
 /* RSX: a swizzled depth buffer drawn with a linear color buffer (the depth
  * buffer of a window of power of two size) gets linear storage, the
- * contents copied; only single level 2D ones no sampler view caches the
- * layout of, false otherwise
+ * contents copied; single level 2D ones only, false otherwise
  */
 bool
 nv30_miptree_relayout_linear(struct nv30_context *nv30, struct pipe_resource *pt)
@@ -675,8 +674,7 @@ nv30_miptree_relayout_linear(struct nv30_context *nv30, struct pipe_resource *pt
    struct nv30_rect src, dst;
    unsigned size, tile_pitch;
 
-   if (!mt->swizzled || pt->target != PIPE_TEXTURE_2D || pt->last_level ||
-       pt->array_size > 1 || (pt->bind & PIPE_BIND_SAMPLER_VIEW))
+   if (!mt->swizzled || pt->target != PIPE_TEXTURE_2D || pt->last_level || pt->array_size > 1)
       return false;
 
    size = nv30_miptree_layout(pscreen, mt, true, &tile_pitch);
