@@ -428,7 +428,8 @@ nv40_fp_rep_end(struct nvfx_fpc *fpc)
 {
    unsigned rep = util_dynarray_pop(&fpc->loop_stack, unsigned);
    uint32_t *hw = &fpc->fp->insn[rep];
-   hw[3] = fpc->inst_offset + 4;
+   /* the RSX ends the loop at the next instruction, after an inline constant */
+   hw[3] = fpc->fp->rsx ? fpc->fp->insn_len : fpc->inst_offset + 4;
 }
 
 #if 0
