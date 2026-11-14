@@ -220,6 +220,69 @@ nv30_resource_resolve(struct nv30_context *nv30,
    }
 }
 
+/* no stencil export on NV30/NV40: the stencil part of a blit on the CPU,
+ * nearest, flips (a negative source extent) and the scissor included
+ */
+static void
+nv30_blit_stencil(struct pipe_context *pipe, const struct pipe_blit_info *info)
+{
+   const struct pipe_box *sb = &info->src.box, *db = &info->dst.box;
+   struct pipe_box sbox = *sb, dbox;
+   struct pipe_transfer *stx = NULL, *dtx = NULL;
+   const uint8_t *smap = NULL;
+   uint8_t *dmap = NULL, *srow, *drow;
+   int x0 = db->x, x1 = db->x + db->width, y0 = db->y, y1 = db->y + db->height;
+   int x, y;
+
+   if (info->scissor_enable) {
+      x0 = MAX2(x0, (int)info->scissor.minx);
+      x1 = MIN2(x1, (int)info->scissor.maxx);
+      y0 = MAX2(y0, (int)info->scissor.miny);
+      y1 = MIN2(y1, (int)info->scissor.maxy);
+   }
+   if (x0 >= x1 || y0 >= y1 || !sb->width || !sb->height || !db->width || !db->height)
+      return;
+   if (sbox.width < 0) {
+      sbox.x += sbox.width;
+      sbox.width = -sbox.width;
+   }
+   if (sbox.height < 0) {
+      sbox.y += sbox.height;
+      sbox.height = -sbox.height;
+   }
+   sbox.depth = 1;
+   u_box_2d_zslice(x0, y0, db->z, x1 - x0, y1 - y0, &dbox);
+
+   srow = malloc(sbox.width);
+   drow = malloc(x1 - x0);
+   if (srow && drow) {
+      smap = pipe->texture_map(pipe, info->src.resource, info->src.level,
+                               PIPE_MAP_READ, &sbox, &stx);
+      dmap = pipe->texture_map(pipe, info->dst.resource, info->dst.level,
+                               PIPE_MAP_READ | PIPE_MAP_WRITE, &dbox, &dtx);
+   }
+   for (y = y0; smap && dmap && y < y1; y++) {
+      int sy = sb->y + (int)floorf((y - db->y + 0.5f) * sb->height / db->height) - sbox.y;
+
+      util_format_unpack_s_8uint(info->src.resource->format, srow,
+                                 smap + CLAMP(sy, 0, sbox.height - 1) * stx->stride,
+                                 sbox.width);
+      for (x = x0; x < x1; x++) {
+         int sx = sb->x + (int)floorf((x - db->x + 0.5f) * sb->width / db->width) - sbox.x;
+
+         drow[x - x0] = srow[CLAMP(sx, 0, sbox.width - 1)];
+      }
+      util_format_pack_s_8uint(info->dst.resource->format,
+                               dmap + (y - y0) * dtx->stride, drow, x1 - x0);
+   }
+   if (dmap)
+      pipe->texture_unmap(pipe, dtx);
+   if (smap)
+      pipe->texture_unmap(pipe, stx);
+   free(drow);
+   free(srow);
+}
+
 void
 nv30_blit(struct pipe_context *pipe,
           const struct pipe_blit_info *blit_info)
@@ -241,8 +304,11 @@ nv30_blit(struct pipe_context *pipe,
    }
 
    if (info.mask & PIPE_MASK_S) {
-      debug_printf("nv30: cannot blit stencil, skipping\n");
+      if (!info.render_condition_enable || nv30_render_condition_passes(nv30))
+         nv30_blit_stencil(pipe, &info);
       info.mask &= ~PIPE_MASK_S;
+      if (!info.mask)
+         return;
    }
 
    if (!util_blitter_is_blit_supported(nv30->blitter, &info)) {
