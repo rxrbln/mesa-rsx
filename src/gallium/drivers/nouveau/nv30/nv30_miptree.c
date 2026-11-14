@@ -295,7 +295,8 @@ nv30_blit(struct pipe_context *pipe,
        info.dst.resource->nr_samples <= 1 &&
        !util_format_is_depth_or_stencil(info.src.resource->format) &&
        !util_format_is_pure_integer(info.src.resource->format)) {
-      nv30_resource_resolve(nv30, blit_info);
+      if (!info.render_condition_enable || nv30_render_condition_passes(nv30))
+         nv30_resource_resolve(nv30, blit_info);
       return;
    }
 
@@ -321,6 +322,9 @@ nv30_blit(struct pipe_context *pipe,
    /* XXX turn off occlusion queries */
 
    nv30_blitter_save(nv30);
+   /* a blit within the render condition keeps the hardware condition on */
+   if (info.render_condition_enable)
+      util_blitter_save_render_condition(nv30->blitter, NULL, false, 0);
    util_blitter_blit(nv30->blitter, &info, NULL);
 }
 

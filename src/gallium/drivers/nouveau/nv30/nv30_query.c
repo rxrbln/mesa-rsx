@@ -61,6 +61,26 @@ nv30_query_object_del(struct nv30_screen *screen, struct nv30_query_object **po)
    }
 }
 
+static void
+nv30_query_object_free_work(void *data)
+{
+   struct nv30_query_object *qo = data;
+
+   nouveau_heap_free(&qo->hw);
+   FREE(qo);
+}
+
+/* a render condition report: commands not yet run may still test it */
+static void
+nv30_query_object_del_fenced(struct nv30_context *nv30, struct nv30_query_object **po)
+{
+   struct nv30_query_object *qo = *po; *po = NULL;
+   if (qo) {
+      list_del(&qo->list);
+      nouveau_fence_work(nv30->base.fence, nv30_query_object_free_work, qo);
+   }
+}
+
 static struct nv30_query_object *
 nv30_query_object_new(struct nv30_screen *screen)
 {
@@ -74,6 +94,10 @@ nv30_query_object_new(struct nv30_screen *screen)
     * spin waiting for one to become free
     */
    while (nouveau_heap_alloc(screen->query_heap, 32, NULL, &qo->hw)) {
+      if (list_is_empty(&screen->queries)) {
+         FREE(qo);
+         return NULL;
+      }
       oq = list_first_entry(&screen->queries, struct nv30_query_object, list);
       nv30_query_object_del(screen, &oq);
    }
@@ -94,6 +118,7 @@ struct nv30_query {
    uint32_t report;
    uint32_t enable;
    uint64_t result;
+   bool done;
 };
 
 static inline struct nv30_query *
@@ -182,6 +207,7 @@ nv30_query_end(struct pipe_context *pipe, struct pipe_query *pq)
    struct nv30_query *q = nv30_query(pq);
    struct nouveau_pushbuf *push = nv30->base.pushbuf;
 
+   q->done = false;
    q->qo[1] = nv30_query_object_new(screen);
    if (q->qo[1]) {
       BEGIN_NV04(push, NV30_3D(QUERY_GET), 1);
@@ -223,8 +249,12 @@ nv30_query_result(struct pipe_context *pipe, struct pipe_query *pq,
          break;
       }
 
-      nv30_query_object_del(screen, &q->qo[0]);
-      nv30_query_object_del(screen, &q->qo[1]);
+      /* the hardware render condition reads the report until it ends */
+      q->done = true;
+      if (pq != nv30_context(pipe)->render_cond_query) {
+         nv30_query_object_del(screen, &q->qo[0]);
+         nv30_query_object_del(screen, &q->qo[1]);
+      }
    }
 
    if (q->type == PIPE_QUERY_OCCLUSION_PREDICATE ||
@@ -242,13 +272,28 @@ nv40_query_render_condition(struct pipe_context *pipe,
 {
    struct nv30_context *nv30 = nv30_context(pipe);
    struct nv30_query *q = nv30_query(pq);
+   struct nv30_query *old = nv30_query(nv30->render_cond_query);
    struct nouveau_pushbuf *push = nv30->base.pushbuf;
 
+   if (old && old != q && old->done) {
+      nv30_query_object_del_fenced(nv30, &old->qo[0]);
+      nv30_query_object_del_fenced(nv30, &old->qo[1]);
+   }
    nv30->render_cond_query = pq;
    nv30->render_cond_mode = mode;
    nv30->render_cond_cond = condition;
 
-   if (!pq) {
+   /* a result read already: render, or test a report holding its 0 */
+   if (pq && !q->qo[1] && !q->result) {
+      q->qo[1] = nv30_query_object_new(nv30->screen);
+      if (q->qo[1]) {
+         volatile uint32_t *ntfy = nv30_ntfy(nv30->screen, q->qo[1]);
+         ntfy[2] = 0;
+         ntfy[3] = 0;
+      }
+   }
+
+   if (!pq || !q->qo[1]) {
       BEGIN_NV04(push, SUBC_3D(0x1e98), 1);
       PUSH_DATA (push, 0x01000000);
       return;
