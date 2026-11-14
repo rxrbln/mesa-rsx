@@ -94,6 +94,14 @@ nv30_validate_fb(struct nv30_context *nv30)
          w  = 16;
          h  = 2;
       }
+   } else if (fb->zsbuf.texture && nv30->screen->base.drm->rsx) {
+      /* the same for a depth buffer alone: Z16 2x2 and 1x1, Z24 1x1 levels */
+      int off = nv30_surface(nv30->fb_zsbuf)->offset & 63;
+      if (off) {
+         x += off / (util_format_get_blocksize(fb->zsbuf.format) * 2);
+         w  = 16;
+         h  = 2;
+      }
    }
 
    if (rt_format & NV30_3D_RT_FORMAT_TYPE_SWIZZLED) {
