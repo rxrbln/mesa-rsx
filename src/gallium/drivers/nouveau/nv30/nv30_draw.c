@@ -237,7 +237,7 @@ static const struct {
 };
 
 static bool
-vroute_add(struct nv30_render *r, uint attrib, uint sem, uint *idx)
+vroute_add(struct nv30_render *r, uint attrib, uint src, uint sem, uint *idx)
 {
    struct nv30_screen *screen = r->nv30->screen;
    struct nv30_fragprog *fp = r->nv30->fragprog.program;
@@ -262,7 +262,8 @@ vroute_add(struct nv30_render *r, uint attrib, uint sem, uint *idx)
    if (emit == EMIT_OMIT)
       return false;
 
-   draw_emit_vertex_attr(vinfo, emit, attrib);
+   /* @src is the draw module's output slot, @attrib the hardware one */
+   draw_emit_vertex_attr(vinfo, emit, src);
    format = draw_translate_vinfo_format(emit);
 
    r->vtxfmt[attrib] = nv30_vtxfmt(&screen->base.base, format)->hw;
@@ -326,7 +327,7 @@ nv30_render_validate(struct nv30_context *nv30)
    for (i = 0; i < vp->info.num_outputs && attrib < 16; i++) {
       uint semantic = vp->info.output_semantic_name[i];
       uint index = vp->info.output_semantic_index[i];
-      if (vroute_add(r, attrib, semantic, &index)) {
+      if (vroute_add(r, attrib, i, semantic, &index)) {
          vp_attribs |= (1 << attrib++);
          vp_results |= index;
       }
@@ -340,7 +341,7 @@ nv30_render_validate(struct nv30_context *nv30)
 
    while (pntc && attrib < 16) {
       uint index = ffs(pntc) - 1; pntc &= ~(1 << index);
-      if (vroute_add(r, attrib, TGSI_SEMANTIC_TEXCOORD, &index)) {
+      if (vroute_add(r, attrib, attrib, TGSI_SEMANTIC_TEXCOORD, &index)) {
          vp_attribs |= (1 << attrib++);
          vp_results |= index;
       }
