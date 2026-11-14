@@ -66,6 +66,8 @@ nv30_init_shader_caps(struct nv30_screen *screen)
    caps->max_const_buffer0_size =
       ((eng3d->oclass >= NV40_3D_CLASS) ? (468 - 6): (256 - 6)) * sizeof(float[4]);
    caps->max_const_buffers = 1;
+   /* ARL indexed constants (nvfx_vertprog), no if-else trees of uniform arrays */
+   caps->indirect_const_addr = eng3d->oclass >= NV40_3D_CLASS && screen->base.drm->rsx;
    caps->max_temps = (eng3d->oclass >= NV40_3D_CLASS) ? 32 : 13;
    /* 4 vertex texture units (TXL in vertex programs), encoded as the RSX takes
     * them; other NV40 class chips are not verified
