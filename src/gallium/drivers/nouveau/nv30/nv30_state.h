@@ -145,6 +145,7 @@ enum nv30_rt_remap {
 struct nv30_fragprog_key {
    unsigned rt_remap;		/* B8/G8B8 render targets (nv30_rt_remap) */
    bool pcoord_flip;		/* point coordinates from the lower left */
+   uint32_t pcoord_flip_tc;	/* of them TEXCOORD inputs replaced (sprite_coord_enable) */
    bool color_broadcast;	/* color 0 to all of several render targets */
    uint32_t depth_read;		/* units sampling depth values (Z24 as bytes) */
    uint32_t depth_z16;		/* of them Z16 (as X16) */

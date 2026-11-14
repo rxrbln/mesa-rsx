@@ -1141,17 +1141,27 @@ nvfx_fragprog_prepare(struct nvfx_fpc *fpc)
       fpc->r_temps_discard = 0ULL;
    }
 
-   /* lower left origin: the program reads (s, 1 - t) */
-   if (fpc->fp->key.pcoord_flip && fpc->pcoord_input >= 0) {
+   /* lower left origin: the program reads (s, 1 - t) of gl_PointCoord and
+    * of the replaced texture coordinates
+    */
+   for (i = 0; fpc->fp->key.pcoord_flip && i < fpc->fp->info.num_inputs; i++) {
       const struct nvfx_src none = nvfx_src(nvfx_reg(NVFXSR_NONE, 0));
-      struct nvfx_src in = nvfx_src(fpc->r_input[fpc->pcoord_input]);
-      struct nvfx_reg t = temp(fpc);
+      const unsigned index = fpc->fp->info.input_semantic_index[i];
+      struct nvfx_src in;
+      struct nvfx_reg t;
 
+      if (i != fpc->pcoord_input &&
+          !(fpc->fp->info.input_semantic_name[i] == TGSI_SEMANTIC_TEXCOORD && index < 8 &&
+            (fpc->fp->key.pcoord_flip_tc & (1u << index))))
+         continue;
+
+      in = nvfx_src(fpc->r_input[i]);
+      t = temp(fpc);
       fpc->r_temps_discard = 0ULL;
       nvfx_fp_emit(fpc, arith(0, MOV, t, NVFX_FP_MASK_ALL, in, none, none));
       nvfx_fp_emit(fpc, arith(0, ADD, t, NVFX_FP_MASK_Y, neg(in),
                               nvfx_src(nvfx_fp_imm(fpc, 1, 1, 1, 1)), none));
-      fpc->r_input[fpc->pcoord_input] = t;
+      fpc->r_input[i] = t;
    }
 
    return true;

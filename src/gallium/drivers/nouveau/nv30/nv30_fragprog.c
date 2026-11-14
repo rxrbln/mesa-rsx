@@ -160,6 +160,14 @@ nv30_fragprog_key(struct nv30_context *nv30, const struct nv30_fragprog *fp,
    key->fp32_out = nv30_rt_fp32(nv30);
    key->pcoord_flip = rast && rast->point_quad_rasterization &&
                       rast->sprite_coord_mode == PIPE_SPRITE_COORD_LOWER_LEFT;
+   if (key->pcoord_flip) {
+      for (unit = 0; unit < fp->info.num_inputs; unit++) {
+         const unsigned index = fp->info.input_semantic_index[unit];
+
+         if (fp->info.input_semantic_name[unit] == TGSI_SEMANTIC_TEXCOORD && index < 8)
+            key->pcoord_flip_tc |= rast->sprite_coord_enable & (1u << index);
+      }
+   }
    /* the RSX with GCM's render target modes only: several targets are MRT,
     * color 0 is copied (NV40 broadcasts without the MRT bit)
     */
