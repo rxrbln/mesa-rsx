@@ -361,8 +361,10 @@ nv30_screen_is_format_supported(struct pipe_screen *pscreen,
 
    /* No way to render to a swizzled 3d texture. We don't necessarily know if
     * it's swizzled or not here, but we have to assume anyways.
+    * The RSX keeps 3D render targets linear (nv30_miptree_layout).
     */
-   if (target == PIPE_TEXTURE_3D && (bindings & PIPE_BIND_RENDER_TARGET))
+   if (target == PIPE_TEXTURE_3D && (bindings & PIPE_BIND_RENDER_TARGET) &&
+       !nv30_screen(pscreen)->base.drm->rsx)
       return false;
 
    /* shared is always supported */
