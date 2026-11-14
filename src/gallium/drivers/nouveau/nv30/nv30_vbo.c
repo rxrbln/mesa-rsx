@@ -773,7 +773,7 @@ nv30_draw_vbo(struct pipe_context *pipe, const struct pipe_draw_info *info,
                                nv30->rast->pipe.fill_back != PIPE_POLYGON_MODE_FILL)) {
          for (i = 0; i < vp->info.num_outputs; i++)
             unfilled |= vp->info.output_semantic_name[i] == TGSI_SEMANTIC_EDGEFLAG;
-         unfilled |= !(pipe->screen->caps.supported_prim_modes & BITFIELD_BIT(info->mode)) &&
+         unfilled |= !(nv30->screen->hw_prim_modes & BITFIELD_BIT(info->mode)) &&
                      u_reduced_prim(info->mode) == MESA_PRIM_TRIANGLES;
       }
       if (unfilled) {
@@ -806,7 +806,7 @@ nv30_draw_vbo(struct pipe_context *pipe, const struct pipe_draw_info *info,
 
    /* the draw module decomposes unfilled polygons itself */
    if (nv30->primconvert && !(nv30->draw_flags & NV30_NEW_UNFILLED) &&
-       !(pipe->screen->caps.supported_prim_modes & BITFIELD_BIT(info->mode))) {
+       !(nv30->screen->hw_prim_modes & BITFIELD_BIT(info->mode))) {
       util_primconvert_save_rasterizer_state(nv30->primconvert, &nv30->rast->pipe);
       util_primconvert_draw_vbo(nv30->primconvert, info, drawid_offset, indirect, draws, 1);
       return;

@@ -277,8 +277,8 @@ nv30_context_create(struct pipe_screen *pscreen, void *priv, unsigned ctxflags)
       return NULL;
    }
 
-   if (screen->base.base.caps.supported_prim_modes != BITFIELD_MASK(MESA_PRIM_COUNT)) {
-      nv30->primconvert = util_primconvert_create(pipe, screen->base.base.caps.supported_prim_modes);
+   if (screen->hw_prim_modes != BITFIELD_MASK(MESA_PRIM_COUNT)) {
+      nv30->primconvert = util_primconvert_create(pipe, screen->hw_prim_modes);
       if (!nv30->primconvert) {
          nv30_context_destroy(pipe);
          return NULL;

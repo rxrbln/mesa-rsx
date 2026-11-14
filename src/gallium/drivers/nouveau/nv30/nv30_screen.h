@@ -21,6 +21,7 @@ struct nv30_screen {
    struct nouveau_screen base;
 
    struct nv30_context *cur_ctx;
+   uint32_t hw_prim_modes;	/* primitives given to the hardware as they are */
 
    struct nouveau_bo *notify;
 

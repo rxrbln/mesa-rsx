@@ -147,12 +147,12 @@ nv30_init_screen_caps(struct nv30_screen *screen)
    caps->supported_prim_modes = BITFIELD_MASK(MESA_PRIM_COUNT);
    /* the RSX hangs on POLYGON with some fragment programs (mesa-demos stex3d:
     * lit DECAL of a 3D texture), quads of the same vertices do not: polygons
-    * become triangles (nv30_draw_vbo primconvert, display lists themselves)
+    * become triangles in nv30_draw_vbo, unfilled ones in the draw module
+    * (outer edges only, a triangulation in the frontend would draw inner ones)
     */
-   if (screen->base.drm->rsx) {
-      caps->supported_prim_modes &= ~BITFIELD_BIT(MESA_PRIM_POLYGON);
-      caps->supported_prim_modes_with_restart &= ~BITFIELD_BIT(MESA_PRIM_POLYGON);
-   }
+   screen->hw_prim_modes = BITFIELD_MASK(MESA_PRIM_COUNT);
+   if (screen->base.drm->rsx)
+      screen->hw_prim_modes &= ~BITFIELD_BIT(MESA_PRIM_POLYGON);
    /* nv4x capabilities */
    caps->conditional_render =
    caps->texture_mirror_clamp =
