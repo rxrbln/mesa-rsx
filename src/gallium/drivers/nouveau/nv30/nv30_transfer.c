@@ -545,6 +545,37 @@ nv30_transfer_rect_m2mf(XFER_ARGS)
    PUSH_DATA (push, (src->domain == NOUVEAU_BO_VRAM) ? fifo->vram : fifo->gart);
    PUSH_DATA (push, (dst->domain == NOUVEAU_BO_VRAM) ? fifo->vram : fifo->gart);
 
+   /* RSX: a 64 KiB pitch raises PGRAPH DATA_ERROR; rows of that size go one
+    * by one as libgcm's SetTransferData does (pitch 0, up to 0x3fffff bytes)
+    */
+   if (nv30->screen->base.drm->rsx &&
+       (src->pitch >= 0x8000 || dst->pitch >= 0x8000 || w * src->cpp >= 0x8000)) {
+      for (; h; h--) {
+         if (!PUSH_SPACE_EX(push, 32, 2, 0) ||
+             PUSH_REFN(push, refs, 2))
+            return;
+
+         BEGIN_NV04(push, NV03_M2MF(OFFSET_IN), 8);
+         PUSH_RELOC(push, src->bo, src_offset, NOUVEAU_BO_LOW, 0, 0);
+         PUSH_RELOC(push, dst->bo, dst_offset, NOUVEAU_BO_LOW, 0, 0);
+         PUSH_DATA (push, 0);
+         PUSH_DATA (push, 0);
+         PUSH_DATA (push, w * src->cpp);
+         PUSH_DATA (push, 1);
+         PUSH_DATA (push, NV03_M2MF_FORMAT_INPUT_INC_1 |
+                          NV03_M2MF_FORMAT_OUTPUT_INC_1);
+         PUSH_DATA (push, 0x00000000);
+         BEGIN_NV04(push, NV04_GRAPH(M2MF, NOP), 1);
+         PUSH_DATA (push, 0x00000000);
+         BEGIN_NV04(push, NV03_M2MF(OFFSET_OUT), 1);
+         PUSH_DATA (push, 0x00000000);
+
+         src_offset += src->pitch;
+         dst_offset += dst->pitch;
+      }
+      return;
+   }
+
    while (h) {
       unsigned lines = (h > 2047) ? 2047 : h;
 
