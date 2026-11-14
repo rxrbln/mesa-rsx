@@ -247,8 +247,11 @@ nv30_context_create(struct pipe_screen *pscreen, void *priv, unsigned ctxflags)
     */
    if (screen->eng3d->oclass < NV40_3D_CLASS)
       nv30->config.filter = 0x00000004;
-   else
+   else if (!screen->base.drm->rsx)
       nv30->config.filter = 0x00002dc4;
+   /* the RSX blends trilinear levels wrong with the trilinear optimization 4 */
+   else
+      nv30->config.filter = 0x00002dc0;
 
    nv30->config.aniso = NV40_3D_TEX_WRAP_ANISO_MIP_FILTER_OPTIMIZATION_OFF;
 
