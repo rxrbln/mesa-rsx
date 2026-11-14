@@ -67,7 +67,7 @@ nv30_init_shader_caps(struct nv30_screen *screen)
       ((eng3d->oclass >= NV40_3D_CLASS) ? (468 - 6): (256 - 6)) * sizeof(float[4]);
    caps->max_const_buffers = 1;
    /* ARL indexed constants (nvfx_vertprog), no if-else trees of uniform arrays */
-   caps->indirect_const_addr = eng3d->oclass >= NV40_3D_CLASS && screen->base.drm->rsx;
+   caps->indirect_const_addr = eng3d->oclass >= NV40_3D_CLASS;
    caps->max_temps = (eng3d->oclass >= NV40_3D_CLASS) ? 32 : 13;
    /* 4 vertex texture units (TXL in vertex programs), encoded as the RSX takes
     * them; other NV40 class chips are not verified
@@ -557,11 +557,11 @@ nv30_screen_emit_init(struct nv30_screen *screen, struct nouveau_pushbuf *push)
 
       BEGIN_NV04(push, SUBC_3D(0x1ef8), 1);
       PUSH_DATA (push, 0x0020ffff);
-      /* indexed constant reads within 0xd4-0x1d3 (max << 16 | min); the RSX
-       * vertex programs index all 468 (uniform arrays at any heap slot)
+      /* indexed constant reads within min-max (max << 16 | min): all 468,
+       * the vertex programs index uniform arrays at any heap slot
        */
       BEGIN_NV04(push, SUBC_3D(0x1d64), 1);
-      PUSH_DATA (push, screen->base.drm->rsx ? 0x01d30000 : 0x01d300d4);
+      PUSH_DATA (push, 0x01d30000);
 
       BEGIN_NV04(push, NV40_3D(MIPMAP_ROUNDING), 1);
       PUSH_DATA (push, NV40_3D_MIPMAP_ROUNDING_MODE_DOWN);
