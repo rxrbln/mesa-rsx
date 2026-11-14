@@ -38,6 +38,7 @@
 #define NV30_NEW_CONSTBUF     (1 << 17)
 #define NV30_NEW_FRAGTEX      (1 << 18)
 #define NV30_NEW_VERTTEX      (1 << 19)
+#define NV30_NEW_EDGEFLAG     (1 << 30)   /* draw flag only: unfilled with edge flags */
 #define NV30_NEW_SWTNL        (1 << 31)
 #define NV30_NEW_ALL          0x000fffff
 
