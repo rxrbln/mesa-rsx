@@ -244,6 +244,7 @@ nv30_fp_state_create(struct pipe_context *pipe,
    struct nv30_fragprog *fp = CALLOC_STRUCT(nv30_fragprog);
    if (!fp)
       return NULL;
+   fp->rsx = nv30->screen->base.drm->rsx;
 
    if (cso->type == PIPE_SHADER_IR_NIR) {
       fp->pipe.tokens = nir_to_tgsi(cso->ir.nir, pipe->screen);

@@ -161,6 +161,7 @@ struct nv30_fragprog_code {
 struct nv30_fragprog {
    struct pipe_shader_state pipe;
    struct tgsi_shader_info info;
+   bool rsx;   /* translated for the PS3 RSX */
 
    struct draw_fragment_shader *draw;
    bool translated;

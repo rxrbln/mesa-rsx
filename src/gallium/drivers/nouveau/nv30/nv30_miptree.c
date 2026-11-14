@@ -540,7 +540,7 @@ nv30_miptree_create(struct pipe_screen *pscreen,
     */
    if ((pt->target == PIPE_TEXTURE_RECT) ||
        (pt->bind & PIPE_BIND_SCANOUT) ||
-       ((pt->bind & PIPE_BIND_RENDER_TARGET) &&
+       ((pt->bind & PIPE_BIND_RENDER_TARGET) && nv30_screen(pscreen)->base.drm->rsx &&
         (util_format_is_float(pt->format) ||
          nv30_format(pscreen, pt->format)->hw == NV30_3D_RT_FORMAT_COLOR_B8 ||
          nv30_format(pscreen, pt->format)->hw == NV30_3D_RT_FORMAT_COLOR_G8B8)) ||
