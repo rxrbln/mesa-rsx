@@ -22,6 +22,16 @@
 /* libgcm CELL_GCM_SHADER_CONTROL_32_BITS_EXPORTS */
 #define NV40_3D_FP_CONTROL_FP32_EXPORTS 0x00000040
 
+/* REP/LOOP nesting of NV40 fragment programs (NV_fragment_program2) */
+#define NV40_FP_MAX_LOOP_DEPTH 4
+
+/* a REP, or a REP pair for 255 * 255 iterations left by a break flag */
+struct nvfx_fp_loop {
+   unsigned rep;
+   unsigned outer;   /* ~0u without */
+   struct nvfx_reg flag;
+};
+
 struct nvfx_fpc {
    struct nv30_fragprog *fp;
 
@@ -49,6 +59,7 @@ struct nvfx_fpc {
    struct util_dynarray if_stack;
    struct util_dynarray loop_stack;
    struct util_dynarray label_relocs;
+   unsigned loop_depth;
 };
 
 static inline struct nvfx_reg
@@ -66,6 +77,19 @@ temp(struct nvfx_fpc *fpc)
    fpc->r_temps_discard |= (1ULL << idx);
 
    return nvfx_reg(NVFXSR_TEMP, idx);
+}
+
+/* a temp kept until it is released by hand, false if none is left */
+static inline bool
+hold_temp(struct nvfx_fpc *fpc, struct nvfx_reg *reg)
+{
+   int idx = __builtin_ctzll(~fpc->r_temps);
+
+   if (idx >= fpc->max_temps)
+      return false;
+   fpc->r_temps |= 1ULL << idx;
+   *reg = nvfx_reg(NVFXSR_TEMP, idx);
+   return true;
 }
 
 static inline void
@@ -401,7 +425,7 @@ nv40_fp_ret(struct nvfx_fpc *fpc)
    hw[3] = 0;
 }
 
-static void
+static unsigned
 nv40_fp_rep(struct nvfx_fpc *fpc, unsigned count)
 {
         uint32_t *hw;
@@ -420,13 +444,12 @@ nv40_fp_rep(struct nvfx_fpc *fpc, unsigned count)
                         (count << NV40_FP_OP_REP_COUNT2_SHIFT) |
                         (count << NV40_FP_OP_REP_COUNT3_SHIFT);
         hw[3] = 0; /* | end_offset will be patched by nv40_fp_rep_end */
-        util_dynarray_append(&fpc->loop_stack, fpc->inst_offset);
+        return fpc->inst_offset;
 }
 
 static void
-nv40_fp_rep_end(struct nvfx_fpc *fpc)
+nv40_fp_rep_end(struct nvfx_fpc *fpc, unsigned rep)
 {
-   unsigned rep = util_dynarray_pop(&fpc->loop_stack, unsigned);
    uint32_t *hw = &fpc->fp->insn[rep];
    /* the RSX ends the loop at the next instruction, after an inline constant */
    hw[3] = fpc->fp->rsx ? fpc->fp->insn_len : fpc->inst_offset + 4;
@@ -462,7 +485,7 @@ nv40_fp_bra(struct nvfx_fpc *fpc, unsigned target)
 #endif
 
 static void
-nv40_fp_brk(struct nvfx_fpc *fpc)
+nv40_fp_brk(struct nvfx_fpc *fpc, unsigned cond, unsigned swz)
 {
    uint32_t *hw;
    fpc->inst_offset = fpc->fp->insn_len;
@@ -472,8 +495,8 @@ nv40_fp_brk(struct nvfx_fpc *fpc)
    hw[0] = (NV40_FP_OP_BRA_OPCODE_BRK << NVFX_FP_OP_OPCODE_SHIFT) |
       NV40_FP_OP_OUT_NONE;
    /* Use .xxxx swizzle so that we check only src[0].x*/
-   hw[1] = (NVFX_SWZ_IDENTITY << NVFX_FP_OP_COND_SWZ_X_SHIFT) |
-         (NVFX_FP_OP_COND_TR << NVFX_FP_OP_COND_SHIFT);
+   hw[1] = (swz << NVFX_FP_OP_COND_SWZ_X_SHIFT) |
+         (cond << NVFX_FP_OP_COND_SHIFT);
    hw[2] = NV40_FP_OP_OPCODE_IS_BRANCH;
    hw[3] = 0;
 }
@@ -897,23 +920,56 @@ nvfx_fragprog_parse_instruction(struct nvfx_fpc *fpc,
       break;
 
    case TGSI_OPCODE_BGNLOOP:
+   {
+      struct nvfx_fp_loop loop = { .outer = ~0u };
+
       if(!fpc->is_nv4x)
          goto nv3x_cflow;
-      /* TODO: we should support using two nested REPs to allow a > 255 iteration count */
-      nv40_fp_rep(fpc, 255);
+      /* a REP repeats at most 255 times: on the RSX a pair while the nesting allows */
+      if (fpc->fp->rsx && 2 * fpc->loop_depth <= NV40_FP_MAX_LOOP_DEPTH &&
+          hold_temp(fpc, &loop.flag)) {
+         nvfx_fp_emit(fpc, arith(0, MOV, loop.flag, NVFX_FP_MASK_X,
+                                 nvfx_src(nvfx_fp_imm(fpc, 0, 0, 0, 0)), none, none));
+         loop.outer = nv40_fp_rep(fpc, 255);
+      }
+      loop.rep = nv40_fp_rep(fpc, 255);
+      util_dynarray_append(&fpc->loop_stack, loop);
       break;
+   }
 
    case TGSI_OPCODE_ENDLOOP:
+   {
+      struct nvfx_fp_loop loop;
+
       if (!fpc->is_nv4x)
          goto nv3x_cflow;
-      nv40_fp_rep_end(fpc);
+      loop = util_dynarray_pop(&fpc->loop_stack, struct nvfx_fp_loop);
+      nv40_fp_rep_end(fpc, loop.rep);
+      if (loop.outer != ~0u) {
+         insn = arith(0, MOV, none.reg, NVFX_FP_MASK_X, nvfx_src(loop.flag), none, none);
+         insn.cc_update = 1;
+         nvfx_fp_emit(fpc, insn);
+         nv40_fp_brk(fpc, NVFX_FP_OP_COND_NE, 0);
+         nv40_fp_rep_end(fpc, loop.outer);
+         fpc->r_temps &= ~(1ULL << loop.flag.index);
+      }
       break;
+   }
 
    case TGSI_OPCODE_BRK:
+   {
+      struct nvfx_fp_loop *loop;
+
       if(!fpc->is_nv4x)
          goto nv3x_cflow;
-      nv40_fp_brk(fpc);
+      assert(util_dynarray_contains(&fpc->loop_stack, struct nvfx_fp_loop));
+      loop = util_dynarray_top_ptr(&fpc->loop_stack, struct nvfx_fp_loop);
+      if (loop->outer != ~0u)
+         nvfx_fp_emit(fpc, arith(0, MOV, loop->flag, NVFX_FP_MASK_X,
+                                 nvfx_src(nvfx_fp_imm(fpc, 1, 1, 1, 1)), none, none));
+      nv40_fp_brk(fpc, NVFX_FP_OP_COND_TR, NVFX_SWZ_IDENTITY);
       break;
+   }
 
    case TGSI_OPCODE_CONT:
    {
@@ -1063,6 +1119,7 @@ nvfx_fragprog_prepare(struct nvfx_fpc *fpc)
 {
    struct tgsi_parse_context p;
    int high_temp = -1, i;
+   unsigned depth = 0;
 
    fpc->r_imm = CALLOC(fpc->fp->info.immediate_count, sizeof(struct nvfx_reg));
 
@@ -1107,6 +1164,12 @@ nvfx_fragprog_prepare(struct nvfx_fpc *fpc)
          fpc->r_imm[fpc->nr_imm++] = nvfx_fp_imm(fpc, imm->u[0].Float, imm->u[1].Float, imm->u[2].Float, imm->u[3].Float);
          break;
       }
+      case TGSI_TOKEN_TYPE_INSTRUCTION:
+         if (p.FullToken.FullInstruction.Instruction.Opcode == TGSI_OPCODE_BGNLOOP)
+            fpc->loop_depth = MAX2(fpc->loop_depth, ++depth);
+         else if (p.FullToken.FullInstruction.Instruction.Opcode == TGSI_OPCODE_ENDLOOP)
+            depth--;
+         break;
       default:
          break;
       }
