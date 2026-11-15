@@ -23,6 +23,7 @@
  *
  */
 
+#include "nv_object.xml.h"
 #include "nv30/nv30-40_3d.xml.h"
 #include "nv30/nv30_context.h"
 #include "nv30/nv30_format.h"
@@ -279,7 +280,7 @@ nv30_rt_color_format(struct pipe_screen *pscreen, enum pipe_format format)
 {
    unsigned hw = nv30_format(pscreen, format)->hw;
 
-   if (hw == NV30_3D_RT_FORMAT_COLOR_X8R8G8B8 && nv30_screen(pscreen)->base.drm->rsx)
+   if (hw == NV30_3D_RT_FORMAT_COLOR_X8R8G8B8 && nv30_screen(pscreen)->eng3d->oclass >= NV40_3D_CLASS)
       hw = NV30_3D_RT_FORMAT_COLOR_X8R8G8B8_Z8;
    return hw;
 }

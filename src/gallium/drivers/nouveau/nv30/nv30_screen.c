@@ -69,8 +69,8 @@ nv30_init_shader_caps(struct nv30_screen *screen)
    /* ARL indexed constants (nvfx_vertprog), no if-else trees of uniform arrays */
    caps->indirect_const_addr = eng3d->oclass >= NV40_3D_CLASS;
    caps->max_temps = (eng3d->oclass >= NV40_3D_CLASS) ? 32 : 13;
-   /* 4 vertex texture units (TXL in vertex programs), encoded as the RSX takes
-    * them; other NV40 class chips are not verified
+   /* 4 vertex texture units (TXL in vertex programs) on the RSX; the G70
+    * fetches wrong data from formats other than 32 bit float
     */
    caps->max_texture_samplers =
    caps->max_sampler_views = (eng3d->oclass >= NV40_3D_CLASS && screen->base.drm->rsx) ? 4 : 0;
@@ -82,8 +82,8 @@ nv30_init_shader_caps(struct nv30_screen *screen)
    caps->max_alu_instructions =
    caps->max_tex_instructions =
    caps->max_tex_indirections = 4096;
-   /* the RSX has COL0, COL1 and FOGC besides TC0-8 (nvfx_fragprog_assign_generic) */
-   caps->max_inputs = (eng3d->oclass >= NV40_3D_CLASS && screen->base.drm->rsx) ? 10 : 8;
+   /* NV40 class: COL0, COL1 and FOGC besides TC0-8 (nvfx_fragprog_assign_generic) */
+   caps->max_inputs = (eng3d->oclass >= NV40_3D_CLASS) ? 10 : 8;
    caps->max_outputs = 4;
    caps->max_const_buffer0_size =
       ((eng3d->oclass >= NV40_3D_CLASS) ? 224 : 32) * sizeof(float[4]);
@@ -364,7 +364,8 @@ nv30_screen_is_format_supported(struct pipe_screen *pscreen,
 
    /* No way to render to a swizzled 3d texture. We don't necessarily know if
     * it's swizzled or not here, but we have to assume anyways.
-    * The RSX keeps 3D render targets linear (nv30_miptree_layout).
+    * The RSX keeps 3D render targets linear (nv30_miptree_layout), the G70
+    * samples linear 3D textures wrong.
     */
    if (target == PIPE_TEXTURE_3D && (bindings & PIPE_BIND_RENDER_TARGET) &&
        !nv30_screen(pscreen)->base.drm->rsx)
@@ -381,11 +382,11 @@ nv30_screen_is_format_supported(struct pipe_screen *pscreen,
       bindings &= ~PIPE_BIND_INDEX_BUFFER;
    }
 
-   /* the RSX reads POT compressed 3D textures in the NV VTC layout (4 slices
-    * per block group, as rpcs3 untiles them), Mesa stores the slices planar
+   /* NV40 class reads POT compressed 3D textures in the NV VTC layout (4
+    * slices per block group), Mesa stores the slices planar
     */
    if (target == PIPE_TEXTURE_3D && util_format_is_compressed(format) &&
-       nv30_screen(pscreen)->base.drm->rsx)
+       nv30_screen(pscreen)->eng3d->oclass >= NV40_3D_CLASS)
       return false;
 
    unsigned supported = nv30_format_info(pscreen, format)->bindings;

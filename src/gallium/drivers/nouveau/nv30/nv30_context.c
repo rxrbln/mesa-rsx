@@ -285,7 +285,7 @@ nv30_context_create(struct pipe_screen *pscreen, void *priv, unsigned ctxflags)
       }
    }
 
-   if (screen->base.drm->rsx) {
+   if (screen->eng3d->oclass >= NV40_3D_CLASS) {
       static const float zero[4];
       nv30->null_vtxbuf = pipe_buffer_create_with_data(pipe, PIPE_BIND_VERTEX_BUFFER,
                                                        PIPE_USAGE_IMMUTABLE,

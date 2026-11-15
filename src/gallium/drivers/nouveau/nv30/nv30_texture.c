@@ -306,9 +306,8 @@ nv30_sampler_view_create(struct pipe_context *pipe, struct pipe_resource *pt,
    so->swz |= swizzle(fmt, 0, tmpl->swizzle_r, swap_la) << 2;
    so->swz |= swizzle(fmt, 1, tmpl->swizzle_g, swap_la) << 4;
    so->swz |= swizzle(fmt, 2, tmpl->swizzle_b, swap_la) << 6;
-   swap_rg = nv30_context(pipe)->screen->base.drm->rsx &&
-             fmt->nv40 == NV40_3D_TEX_FORMAT_FORMAT_RG16F;
-   if (nv30_context(pipe)->screen->base.drm->rsx && nv30_texfmt_identity_remap(fmt->nv40) &&
+   swap_rg = eng3d->oclass >= NV40_3D_CLASS && fmt->nv40 == NV40_3D_TEX_FORMAT_FORMAT_RG16F;
+   if (eng3d->oclass >= NV40_3D_CLASS && nv30_texfmt_identity_remap(fmt->nv40) &&
        ((so->swz & 0xff) != 0xe4 || swap_rg)) {
       so->fp_remap = true;
       so->fp_swz = fp_swizzle(fmt, tmpl->swizzle_r, swap_rg) |
@@ -319,7 +318,7 @@ nv30_sampler_view_create(struct pipe_context *pipe, struct pipe_resource *pt,
    }
 
    /* the border color as the format's channels map to the components */
-   if (nv30_context(pipe)->screen->base.drm->rsx && !util_format_is_depth_or_stencil(tmpl->format)) {
+   if (eng3d->oclass >= NV40_3D_CLASS && !util_format_is_depth_or_stencil(tmpl->format)) {
       unsigned ch, k, set = 0;
 
       so->bcol_src = 0x0fff;

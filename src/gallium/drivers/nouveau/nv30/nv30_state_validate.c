@@ -94,7 +94,7 @@ nv30_validate_fb(struct nv30_context *nv30)
          w  = 16;
          h  = 2;
       }
-   } else if (fb->zsbuf.texture && nv30->screen->base.drm->rsx) {
+   } else if (fb->zsbuf.texture && nv30->screen->eng3d->oclass >= NV40_3D_CLASS) {
       /* the same for a depth buffer alone: Z16 2x2 and 1x1, Z24 1x1 levels */
       int off = nv30_surface(nv30->fb_zsbuf)->offset & 63;
       if (off) {
@@ -361,8 +361,8 @@ nv30_validate_zsa(struct nv30_context *nv30)
       PUSH_SPACE(push, 8);
    }
 
-   /* the RSX takes the alpha reference of FP16 color surfaces as FP16 */
-   if (nv30->zsa && nv30->zsa->pipe.alpha_enabled && nv30->screen->base.drm->rsx &&
+   /* NV40 class takes the alpha reference of FP16 color surfaces as FP16 */
+   if (nv30->zsa && nv30->zsa->pipe.alpha_enabled && nv30->screen->eng3d->oclass >= NV40_3D_CLASS &&
        nv30->framebuffer.nr_cbufs && nv30->framebuffer.cbufs[0].texture) {
       const unsigned hw = nv30_format(&nv30->screen->base.base,
                                       nv30->framebuffer.cbufs[0].format)->hw;
@@ -430,12 +430,12 @@ nv30_validate_fragment(struct nv30_context *nv30)
    struct nouveau_pushbuf *push = nv30->base.pushbuf;
    struct nv30_fragprog *fp = nv30->fragprog.program;
 
-   /* NV40 broadcasts color 0 without the MRT bit; the RSX keeps GCM's MRT
-    * modes and copies color 0 in the program (nv30_fragprog_key)
+   /* NV40 class keeps GCM's MRT modes and copies color 0 in the program
+    * (nv30_fragprog_key)
     */
    BEGIN_NV04(push, NV30_3D(RT_ENABLE), 1);
    PUSH_DATA (push, nv30->state.rt_enable &
-                    (fp && !nv30->screen->base.drm->rsx ? ~fp->rt_enable : 0x1f));
+                    (fp && nv30->screen->eng3d->oclass < NV40_3D_CLASS ? ~fp->rt_enable : 0x1f));
    BEGIN_NV04(push, NV30_3D(COORD_CONVENTIONS), 1);
    PUSH_DATA (push, (fp ? fp->coord_conventions : 0) | nv30->framebuffer.height);
 }

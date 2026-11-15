@@ -242,7 +242,7 @@ nv30_vbo_validate(struct nv30_context *nv30)
       nv30_prevalidate_vbufs(nv30);
    }
 
-   /* the RSX generates no vertices without an enabled array and input: a
+   /* NV40 class generates no vertices without an enabled array and input: a
     * zero stride one after the elements for draws with constant attributes
     */
    unsigned nr_arrays = vertex->num_elements;
@@ -757,7 +757,7 @@ nv30_draw_vbo(struct pipe_context *pipe, const struct pipe_draw_info *info,
    struct nouveau_pushbuf *push = nv30->base.pushbuf;
    int i;
 
-   if (!indirect && info->index_size && draws[0].index_bias < 0 && nv30->screen->base.drm->rsx &&
+   if (!indirect && info->index_size && draws[0].index_bias < 0 && nv30->screen->eng3d->oclass >= NV40_3D_CLASS &&
        nv30_draw_negative_bias(pipe, info, drawid_offset, &draws[0]))
       return;
 

@@ -168,10 +168,10 @@ nv30_fragprog_key(struct nv30_context *nv30, const struct nv30_fragprog *fp,
             key->pcoord_flip_tc |= rast->sprite_coord_enable & (1u << index);
       }
    }
-   /* the RSX with GCM's render target modes only: several targets are MRT,
-    * color 0 is copied (NV40 broadcasts without the MRT bit)
+   /* NV40 class with GCM's render target modes: several targets are MRT,
+    * color 0 is copied
     */
-   key->color_broadcast = nv30->screen->base.drm->rsx && nv30->framebuffer.nr_cbufs > 1 &&
+   key->color_broadcast = nv30->screen->eng3d->oclass >= NV40_3D_CLASS && nv30->framebuffer.nr_cbufs > 1 &&
                           fp->info.properties[TGSI_PROPERTY_FS_COLOR0_WRITES_ALL_CBUFS];
    if (nv30_alpha_test_in_fp(nv30)) {
       key->alpha_func = nv30->zsa->pipe.alpha_func + 1;
