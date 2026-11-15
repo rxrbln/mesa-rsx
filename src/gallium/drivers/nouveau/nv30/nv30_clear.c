@@ -355,13 +355,19 @@ nv30_clear_depth_stencil(struct pipe_context *pipe, struct pipe_surface *ps,
    PUSH_DATA (push, (w << 16) | x);
    PUSH_DATA (push, (h << 16) | y);
 
+   /* the stencil clear takes the stencil write mask, as in nv30_clear */
+   if (buffers & PIPE_CLEAR_STENCIL) {
+      BEGIN_NV04(push, NV30_3D(STENCIL_ENABLE(0)), 2);
+      PUSH_DATA (push, 0);
+      PUSH_DATA (push, 0x000000ff);
+   }
    BEGIN_NV04(push, NV30_3D(CLEAR_DEPTH_VALUE), 1);
    PUSH_DATA (push, pack_zeta(ps->format, depth, stencil, nv30->screen->eng3d->oclass >= NV40_3D_CLASS));
    BEGIN_NV04(push, NV30_3D(CLEAR_BUFFERS), 1);
    PUSH_DATA (push, mode);
    nv30_tile_fence(nv30, ps->texture);
 
-   nv30->dirty |= NV30_NEW_FRAMEBUFFER | NV30_NEW_SCISSOR;
+   nv30->dirty |= NV30_NEW_FRAMEBUFFER | NV30_NEW_SCISSOR | NV30_NEW_ZSA;
    nv30->state.scissor_off = 0;
 }
 
