@@ -46,6 +46,13 @@ nv30_validate_fb(struct nv30_context *nv30)
    int x = 0;
    int y = 0;
 
+   /* the G70 writes pending color of the previous render targets into the
+    * new ones (fbo-3d slices, fbo-cubemap levels) and samples a texture
+    * before its rendering landed (fbo-flushing-2); a submission ends them
+    */
+   if (eng3d->oclass >= NV40_3D_CLASS && !nv30->screen->base.drm->rsx)
+      PUSH_KICK(push);
+
    nv30->state.rt_enable = (NV30_3D_RT_ENABLE_COLOR0 << fb->nr_cbufs) - 1;
    if (nv30->state.rt_enable > 1)
       nv30->state.rt_enable |= NV30_3D_RT_ENABLE_MRT;
