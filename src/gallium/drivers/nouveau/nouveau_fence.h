@@ -5,6 +5,7 @@
 #include "util/u_inlines.h"
 #include "util/list.h"
 #include "util/simple_mtx.h"
+#include "util/u_dynarray.h"
 
 #define NOUVEAU_FENCE_STATE_AVAILABLE 0
 #define NOUVEAU_FENCE_STATE_EMITTING  1
@@ -38,6 +39,9 @@ struct nouveau_fence_list {
    uint32_t sequence;
    uint32_t sequence_ack;
    simple_mtx_t lock;
+   /* wait BOs of deleted fences for new ones (one allocation per kick otherwise) */
+   simple_mtx_t bo_lock;
+   struct util_dynarray free_bos;	/* struct nouveau_bo * */
    void (*emit)(struct pipe_context *, uint32_t *sequence, struct nouveau_bo *wait);
    uint32_t (*update)(struct pipe_screen *);
 };
@@ -46,12 +50,16 @@ static inline void
 nouveau_fence_list_init(struct nouveau_fence_list *fence_list)
 {
    simple_mtx_init(&fence_list->lock, mtx_plain);
+   simple_mtx_init(&fence_list->bo_lock, mtx_plain);
+   util_dynarray_init(&fence_list->free_bos, NULL);
 }
 
 static inline void
 nouveau_fence_list_destroy(struct nouveau_fence_list *fence_list)
 {
    simple_mtx_destroy(&fence_list->lock);
+   simple_mtx_destroy(&fence_list->bo_lock);
+   util_dynarray_fini(&fence_list->free_bos);
 }
 
 /* unlocked versions, use with care */
@@ -64,6 +72,7 @@ void _nouveau_fence_ref(struct nouveau_fence *, struct nouveau_fence **);
 /** returns false on error */
 MUST_CHECK bool nouveau_fence_new(struct nouveau_context *, struct nouveau_fence **);
 void nouveau_fence_cleanup(struct nouveau_context *);
+void nouveau_fence_free_bos(struct nouveau_fence_list *);
 bool nouveau_fence_work(struct nouveau_fence *, void (*)(void *), void *);
 void nouveau_fence_update(struct nouveau_screen *, bool flushed);
 /** returns false on error */

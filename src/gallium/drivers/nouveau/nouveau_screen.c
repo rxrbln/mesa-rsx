@@ -486,6 +486,7 @@ nouveau_screen_fini(struct nouveau_screen *screen)
 
    nouveau_mm_destroy(screen->mm_GART);
    nouveau_mm_destroy(screen->mm_VRAM);
+   nouveau_fence_free_bos(&screen->fence);
 
    nouveau_pushbuf_destroy(&screen->pushbuf);
 

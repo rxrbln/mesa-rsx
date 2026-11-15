@@ -40,8 +40,18 @@ nouveau_fence_new(struct nouveau_context *nv, struct nouveau_fence **fence)
    if (!new_fence)
       return false;
 
-   int ret = nouveau_bo_new(nv->screen->device, NOUVEAU_BO_GART, 0x1000, 0x1000, NULL, &new_fence->bo);
-   if (ret) {
+   struct nouveau_fence_list *fence_list = &nv->screen->fence;
+
+   /* a wait BO of a deleted fence: commands run in order, waiting on it
+    * also for older work costs nothing
+    */
+   simple_mtx_lock(&fence_list->bo_lock);
+   if (util_dynarray_num_elements(&fence_list->free_bos, struct nouveau_bo *))
+      new_fence->bo = util_dynarray_pop(&fence_list->free_bos, struct nouveau_bo *);
+   simple_mtx_unlock(&fence_list->bo_lock);
+
+   if (!new_fence->bo &&
+       nouveau_bo_new(nv->screen->device, NOUVEAU_BO_GART, 0x1000, 0x1000, NULL, &new_fence->bo)) {
       FREE(new_fence);
       return false;
    }
@@ -126,8 +136,23 @@ nouveau_fence_del(struct nouveau_fence *fence)
       nouveau_fence_trigger_work(fence);
    }
 
-   nouveau_bo_ref(NULL, &fence->bo);
+   simple_mtx_lock(&fence_list->bo_lock);
+   if (util_dynarray_num_elements(&fence_list->free_bos, struct nouveau_bo *) < 64)
+      util_dynarray_append(&fence_list->free_bos, fence->bo);
+   else
+      nouveau_bo_ref(NULL, &fence->bo);
+   simple_mtx_unlock(&fence_list->bo_lock);
    FREE(fence);
+}
+
+void
+nouveau_fence_free_bos(struct nouveau_fence_list *fence_list)
+{
+   simple_mtx_lock(&fence_list->bo_lock);
+   util_dynarray_foreach(&fence_list->free_bos, struct nouveau_bo *, bo)
+      nouveau_bo_ref(NULL, bo);
+   util_dynarray_clear(&fence_list->free_bos);
+   simple_mtx_unlock(&fence_list->bo_lock);
 }
 
 void
