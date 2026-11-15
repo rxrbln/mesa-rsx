@@ -214,6 +214,18 @@ nv30_vbo_null_input(struct nv30_context *nv30, uint32_t input)
    PUSH_DATA (push, nv30->vertprog.program->ir | input);
 }
 
+/* constant attributes and the zero null array are endian neutral */
+static bool
+nv30_vbo_be_arrays(struct nv30_vertex_stateobj *vertex)
+{
+   for (unsigned i = 0; i < vertex->num_elements; i++) {
+      const struct pipe_vertex_element *ve = &vertex->pipe[i];
+      if (vertex->strides[ve->vertex_buffer_index] && !(vertex->instanced & (1 << i)))
+         return true;
+   }
+   return false;
+}
+
 void
 nv30_vbo_validate(struct nv30_context *nv30)
 {
@@ -231,11 +243,12 @@ nv30_vbo_validate(struct nv30_context *nv30)
    }
 
    /* Big-endian NV40 hosts byte swap vertex fetches per 32 bit word and break
-    * smaller attributes, so their vertices go through the FIFO; the PS3 RSX
+    * smaller attributes, so their arrays go through the FIFO; the PS3 RSX
     * reads big-endian arrays natively.
     */
    if (unlikely(vertex->need_conversion) ||
-       (UTIL_ARCH_BIG_ENDIAN && !nv30->screen->base.drm->rsx)) {
+       (UTIL_ARCH_BIG_ENDIAN && !nv30->screen->base.drm->rsx &&
+        nv30_vbo_be_arrays(vertex))) {
       nv30->vbo_fifo = ~0;
       nv30->vbo_user = 0;
    } else {
