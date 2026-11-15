@@ -234,9 +234,17 @@ nv30_validate_stipple(struct nv30_context *nv30)
       PUSH_DATAp(push, nv30->stipple.stipple, 32);
       return;
    }
-   /* NV40 class (G70, RSX) takes the leftmost pixel of each byte from its low bit */
-   for (i = 0; i < 32; i++)
-      PUSH_DATA (push, util_bswap32(util_bitreverse(nv30->stipple.stipple[i])));
+   /* NV40 class: the RSX takes the leftmost pixel of each byte from its low
+    * bit; the G70 mirrors the pattern in x and y (one pattern bit at GL x, y
+    * draws at 31 - x, 31 - y with the RSX words)
+    */
+   if (nv30->screen->base.drm->rsx) {
+      for (i = 0; i < 32; i++)
+         PUSH_DATA (push, util_bswap32(util_bitreverse(nv30->stipple.stipple[i])));
+   } else {
+      for (i = 0; i < 32; i++)
+         PUSH_DATA (push, util_bswap32(nv30->stipple.stipple[31 - i]));
+   }
 }
 
 static void
