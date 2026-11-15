@@ -4,6 +4,7 @@
 #include <stdio.h>
 
 #include "util/list.h"
+#include "util/simple_mtx.h"
 
 #include "nouveau_debug.h"
 #include "nouveau_screen.h"
@@ -26,6 +27,7 @@ struct nv30_screen {
    struct nouveau_bo *notify;
 
    struct nouveau_object *ntfy;
+   simple_mtx_t ntfy_lock;	/* copy engine waits on the ntfy notifier */
    struct nouveau_object *fence;
 
    struct nouveau_object *query;

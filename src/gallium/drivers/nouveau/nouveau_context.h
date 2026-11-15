@@ -26,6 +26,8 @@ struct nouveau_context {
    void (*copy_data)(struct nouveau_context *,
                      struct nouveau_bo *dst, unsigned, unsigned,
                      struct nouveau_bo *src, unsigned, unsigned, unsigned);
+   /* CPU wait for copy engine work that the fences do not order (NULL: none) */
+   void (*wait_copy_engines)(struct nouveau_context *);
    void (*push_data)(struct nouveau_context *,
                      struct nouveau_bo *dst, unsigned, unsigned,
                      unsigned, const void *);

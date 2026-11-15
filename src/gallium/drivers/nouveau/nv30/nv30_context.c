@@ -298,5 +298,9 @@ nv30_context_create(struct pipe_screen *pscreen, void *priv, unsigned ctxflags)
       return NULL;
    }
 
+   /* kicks of the wait need the context fence */
+   if (!screen->base.drm->rsx)
+      nv30->base.wait_copy_engines = nv30_wait_copy_engines;
+
    return pipe;
 }

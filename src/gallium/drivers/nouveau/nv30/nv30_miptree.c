@@ -444,6 +444,8 @@ nv30_miptree_transfer_map(struct pipe_context *pipe, struct pipe_resource *pt,
       tx->img.offset = offset;
       tx->tmp.offset = 0;
       nv30_tile_fence(nv30, pt);
+      if (nv30->base.wait_copy_engines)
+         nv30->base.wait_copy_engines(&nv30->base);
    }
 
    if (tx->tmp.bo->map) {
@@ -491,6 +493,8 @@ nv30_miptree_transfer_unmap(struct pipe_context *pipe,
          tx->tmp.offset += tx->base.layer_stride;
       }
       nv30_tile_fence(nv30, &mt->base.base);
+      if (nv30->base.wait_copy_engines)
+         nv30->base.wait_copy_engines(&nv30->base);
 
       /* Allow the copies above to finish executing before freeing the source */
       nouveau_fence_work(nv30->base.fence,

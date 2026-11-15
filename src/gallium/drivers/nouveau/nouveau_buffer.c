@@ -191,6 +191,8 @@ nouveau_transfer_read(struct nouveau_context *nv, struct nouveau_transfer *tx)
    nv->copy_data(nv, tx->bo, tx->offset, NOUVEAU_BO_GART,
                  buf->bo, buf->offset + base, buf->domain, size);
 
+   if (nv->wait_copy_engines)
+      nv->wait_copy_engines(nv);
    if (BO_WAIT(nv->screen, tx->bo, NOUVEAU_BO_RD, nv->client))
       return false;
 
@@ -299,6 +301,9 @@ nouveau_buffer_transfer_del(struct nouveau_context *nv,
 {
    if (tx->map) {
       if (likely(tx->bo)) {
+         /* the copy engines may still read the staging memory */
+         if (nv->wait_copy_engines)
+            nv->wait_copy_engines(nv);
          nouveau_fence_work(nv->fence, nouveau_fence_unref_bo, tx->bo);
          if (tx->mm)
             release_allocation(&tx->mm, nv->fence);
@@ -395,6 +400,10 @@ nouveau_buffer_transfer_map(struct pipe_context *pipe,
 
    if (buf->status & NOUVEAU_BUFFER_STATUS_USER_PTR)
       return nouveau_user_ptr_transfer_map(pipe, resource, level, usage, box, ptransfer);
+
+   if (nv->wait_copy_engines && !(usage & PIPE_MAP_UNSYNCHRONIZED) &&
+       (buf->status & NOUVEAU_BUFFER_STATUS_GPU_WRITING))
+      nv->wait_copy_engines(nv);
 
    struct nouveau_transfer *tx = MALLOC_STRUCT(nouveau_transfer);
    uint8_t *map;
@@ -635,6 +644,8 @@ nouveau_resource_map_offset(struct nouveau_context *nv,
    if (res->mm) {
       unsigned rw;
       rw = (flags & NOUVEAU_BO_WR) ? PIPE_MAP_WRITE : PIPE_MAP_READ;
+      if (nv->wait_copy_engines && (res->status & NOUVEAU_BUFFER_STATUS_GPU_WRITING))
+         nv->wait_copy_engines(nv);
       nouveau_buffer_sync(nv, res, rw);
       if (BO_MAP(nv->screen, res->bo, 0, NULL))
          return NULL;

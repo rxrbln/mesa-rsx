@@ -37,4 +37,6 @@ nv30_transfer_copy_data(struct nouveau_context *,
                         struct nouveau_bo *, unsigned srcoff, unsigned srcdom,
                         unsigned size);
 
+void nv30_wait_copy_engines(struct nouveau_context *nv);
+
 #endif

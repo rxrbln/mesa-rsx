@@ -46,6 +46,7 @@
 struct nv30_context {
    struct nouveau_context base;
    struct nv30_screen *screen;
+   uint32_t copy_engines;	/* subchannels of M2MF/SIFM work since the last wait */
    struct blitter_context *blitter;
    struct primconvert_context *primconvert;	/* modes the hardware is not given */
 

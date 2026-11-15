@@ -28,6 +28,8 @@
    struct nv30_rect *src, struct nv30_rect *dst
 
 #include "util/u_math.h"
+#include "util/os_time.h"
+#include "util/log.h"
 
 #include "nv_object.xml.h"
 #include "nv_m2mf.xml.h"
@@ -37,6 +39,9 @@
 #include "nv30/nv30_context.h"
 #include "nv30/nv30_transfer.h"
 #include "nv30/nv30_winsys.h"
+
+/* subchannels of SUBC_M2MF and SUBC_SIFM */
+enum { NV30_SUBC_M2MF = 2, NV30_SUBC_SIFM = 5 };
 
 /* Various helper functions to transfer different types of data in a number
  * of different ways.
@@ -505,6 +510,7 @@ nv30_transfer_rect_sifm(XFER_ARGS)
    PUSH_DATA (push, src->pitch | si_arg);
    PUSH_RELOC(push, src->bo, src->offset, NOUVEAU_BO_LOW, 0, 0);
    PUSH_DATA (push, (src->y0 << 20) | src->x0 << 4);
+   nv30->copy_engines |= 1 << NV30_SUBC_SIFM;
 }
 
 /* The NOP+OFFSET_OUT stuff after each M2MF transfer *is* actually required
@@ -602,6 +608,7 @@ nv30_transfer_rect_m2mf(XFER_ARGS)
       src_offset += src->pitch * lines;
       dst_offset += dst->pitch * lines;
    }
+   nv30->copy_engines |= 1 << NV30_SUBC_M2MF;
 }
 
 static bool
@@ -737,6 +744,47 @@ nv30_transfer_rect(struct nv30_context *nv30, enum nv30_transfer_filter filter,
    assert(0);
 }
 
+/* The fence (3D back end semaphore) and the kernel fence pass M2MF and SIFM
+ * work on the G70: reads of the source and writes land later (copy_buffer
+ * overlap, texsubimage). An engine's notifier is written once its work is
+ * done.
+ */
+void
+nv30_wait_copy_engines(struct nouveau_context *nv)
+{
+   struct nv30_context *nv30 = nv30_context(&nv->pipe);
+   struct nv30_screen *screen = nv30->screen;
+   struct nouveau_pushbuf *push = nv->pushbuf;
+   struct nv04_notify *ntfy = screen->ntfy->data;
+   volatile uint32_t *status =
+      (volatile uint32_t *)((char *)screen->notify->map + ntfy->offset + 12);
+
+   if (!nv30->copy_engines)
+      return;
+
+   simple_mtx_lock(&screen->ntfy_lock);
+   u_foreach_bit(subc, nv30->copy_engines) {
+      if (!PUSH_SPACE(push, 4))
+         break;
+      *status = ~0u;
+      BEGIN_NV04(push, subc, NV04_GRAPH_NOTIFY, 1);
+      PUSH_DATA (push, NV04_GRAPH_NOTIFY_WRITE);
+      BEGIN_NV04(push, subc, NV04_GRAPH_NOP, 1);
+      PUSH_DATA (push, 0);
+      PUSH_KICK(push);
+
+      const int64_t end = os_time_get_nano() + 2000000000ll;
+      while (*status == ~0u) {
+         if (os_time_get_nano() > end) {
+            mesa_loge("nv30: copy engine %u notifier timed out", subc);
+            break;
+         }
+      }
+   }
+   nv30->copy_engines = 0;
+   simple_mtx_unlock(&screen->ntfy_lock);
+}
+
 void
 nv30_transfer_push_data(struct nouveau_context *nv,
                         struct nouveau_bo *bo, unsigned offset, unsigned domain,
@@ -762,6 +810,7 @@ nv30_transfer_copy_data(struct nouveau_context *nv,
 
    pages = size >> 12;
    size -= (pages << 12);
+   nv30_context(&nv->pipe)->copy_engines |= 1 << NV30_SUBC_M2MF;
 
    BEGIN_NV04(push, NV03_M2MF(DMA_BUFFER_IN), 2);
    PUSH_DATA (push, (s_dom == NOUVEAU_BO_VRAM) ? fifo->vram : fifo->gart);

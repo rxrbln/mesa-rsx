@@ -604,6 +604,7 @@ nv30_screen_destroy(struct pipe_screen *pscreen)
       return;
 
    nouveau_bo_ref(NULL, &screen->notify);
+   simple_mtx_destroy(&screen->ntfy_lock);
 
    nouveau_heap_destroy(&screen->query_heap);
    nouveau_heap_destroy(&screen->vp_exec_heap);
@@ -773,6 +774,7 @@ nv30_screen_create(struct nouveau_device *dev)
       FAIL_SCREEN_INIT("error allocating fence notifier: %d\n", ret);
 
    /* DMA_NOTIFY object, we don't actually use this but M2MF fails without */
+   simple_mtx_init(&screen->ntfy_lock, mtx_plain);
    ret = nouveau_object_new(screen->base.channel, 0xbeef0301,
                             NOUVEAU_NOTIFIER_CLASS, &(struct nv04_notify) {
                             .length = 32 }, sizeof(struct nv04_notify),
