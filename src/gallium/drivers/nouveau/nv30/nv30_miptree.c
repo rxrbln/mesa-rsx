@@ -557,7 +557,7 @@ nv30_miptree_layout(struct pipe_screen *pscreen, struct nv30_miptree *mt, bool l
        (pt->bind & PIPE_BIND_SCANOUT) ||
        (nv30_screen(pscreen)->eng3d->oclass >= NV40_3D_CLASS &&
         nv30_miptree_linear_rt(pscreen, pt->format)) ||
-       (nv30_screen(pscreen)->base.drm->rsx && pt->target == PIPE_TEXTURE_3D &&
+       (nv30_screen(pscreen)->eng3d->oclass >= NV40_3D_CLASS && pt->target == PIPE_TEXTURE_3D &&
         (pt->bind & PIPE_BIND_RENDER_TARGET)) ||
        ((pt->bind & (PIPE_BIND_RENDER_TARGET | PIPE_BIND_DEPTH_STENCIL)) &&
         pt->width0 < pt->height0 &&

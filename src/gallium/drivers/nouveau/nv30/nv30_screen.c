@@ -368,11 +368,10 @@ nv30_screen_is_format_supported(struct pipe_screen *pscreen,
 
    /* No way to render to a swizzled 3d texture. We don't necessarily know if
     * it's swizzled or not here, but we have to assume anyways.
-    * The RSX keeps 3D render targets linear (nv30_miptree_layout), the G70
-    * samples linear 3D textures wrong.
+    * NV40 class keeps 3D render targets linear (nv30_miptree_layout).
     */
    if (target == PIPE_TEXTURE_3D && (bindings & PIPE_BIND_RENDER_TARGET) &&
-       !nv30_screen(pscreen)->base.drm->rsx)
+       nv30_screen(pscreen)->eng3d->oclass < NV40_3D_CLASS)
       return false;
 
    /* shared is always supported */
