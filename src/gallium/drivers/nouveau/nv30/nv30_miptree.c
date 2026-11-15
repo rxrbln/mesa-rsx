@@ -493,12 +493,13 @@ nv30_miptree_transfer_unmap(struct pipe_context *pipe,
          tx->tmp.offset += tx->base.layer_stride;
       }
       nv30_tile_fence(nv30, &mt->base.base);
-      if (nv30->base.wait_copy_engines)
-         nv30->base.wait_copy_engines(&nv30->base);
 
       /* Allow the copies above to finish executing before freeing the source */
-      nouveau_fence_work(nv30->base.fence,
-                         nouveau_fence_unref_bo, tx->tmp.bo);
+      if (nv30->base.copy_release)
+         nv30->base.copy_release(&nv30->base, tx->tmp.bo, NULL);
+      else
+         nouveau_fence_work(nv30->base.fence,
+                            nouveau_fence_unref_bo, tx->tmp.bo);
    } else {
       nouveau_bo_ref(NULL, &tx->tmp.bo);
    }

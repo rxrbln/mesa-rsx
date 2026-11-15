@@ -301,12 +301,14 @@ nouveau_buffer_transfer_del(struct nouveau_context *nv,
 {
    if (tx->map) {
       if (likely(tx->bo)) {
-         /* the copy engines may still read the staging memory */
-         if (nv->wait_copy_engines)
-            nv->wait_copy_engines(nv);
-         nouveau_fence_work(nv->fence, nouveau_fence_unref_bo, tx->bo);
-         if (tx->mm)
-            release_allocation(&tx->mm, nv->fence);
+         if (nv->copy_release) {
+            nv->copy_release(nv, tx->bo, tx->mm);
+            tx->mm = NULL;
+         } else {
+            nouveau_fence_work(nv->fence, nouveau_fence_unref_bo, tx->bo);
+            if (tx->mm)
+               release_allocation(&tx->mm, nv->fence);
+         }
       } else {
          align_free(tx->map -
                     (tx->base.box.x & NOUVEAU_MIN_BUFFER_MAP_ALIGN_MASK));

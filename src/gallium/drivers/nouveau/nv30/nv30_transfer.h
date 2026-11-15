@@ -37,6 +37,14 @@ nv30_transfer_copy_data(struct nouveau_context *,
                         struct nouveau_bo *, unsigned srcoff, unsigned srcdom,
                         unsigned size);
 
+/* subchannels of SUBC_M2MF and SUBC_SIFM */
+enum { NV30_SUBC_M2MF = 2, NV30_SUBC_SIFM = 5 };
+
 void nv30_wait_copy_engines(struct nouveau_context *nv);
+void nv30_copy_progress(struct nv30_context *nv30);
+void nv30_copy_release(struct nouveau_context *nv, struct nouveau_bo *bo,
+                       struct nouveau_mm_allocation *mm);
+void nv30_copy_kicked(struct nv30_context *nv30);
+void nv30_copy_free(struct util_dynarray *items);
 
 #endif

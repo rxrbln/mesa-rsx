@@ -27,6 +27,8 @@
    struct nv30_context *nv30, enum nv30_transfer_filter filter,                \
    struct nv30_rect *src, struct nv30_rect *dst
 
+#include <sched.h>
+
 #include "util/u_math.h"
 #include "util/os_time.h"
 #include "util/log.h"
@@ -39,9 +41,8 @@
 #include "nv30/nv30_context.h"
 #include "nv30/nv30_transfer.h"
 #include "nv30/nv30_winsys.h"
+#include "nouveau_mm.h"
 
-/* subchannels of SUBC_M2MF and SUBC_SIFM */
-enum { NV30_SUBC_M2MF = 2, NV30_SUBC_SIFM = 5 };
 
 /* Various helper functions to transfer different types of data in a number
  * of different ways.
@@ -747,39 +748,173 @@ nv30_transfer_rect(struct nv30_context *nv30, enum nv30_transfer_filter filter,
 /* The fence (3D back end semaphore) and the kernel fence pass M2MF and SIFM
  * work on the G70: reads of the source and writes land later (copy_buffer
  * overlap, texsubimage). An engine's notifier is written once its work is
- * done.
+ * done. The screen's notifier serves all contexts (ntfy_lock).
  */
+struct nv30_copy_item {
+   struct nouveau_bo *bo;
+   struct nouveau_mm_allocation *mm;
+};
+
+void
+nv30_copy_free(struct util_dynarray *items)
+{
+   util_dynarray_foreach(items, struct nv30_copy_item, it) {
+      if (it->mm)
+         nouveau_mm_free(it->mm);
+      nouveau_bo_ref(NULL, &it->bo);
+   }
+   util_dynarray_clear(items);
+}
+
+static volatile uint32_t *
+nv30_copy_status(struct nv30_screen *screen)
+{
+   struct nv04_notify *ntfy = screen->ntfy->data;
+   return (volatile uint32_t *)((char *)screen->notify->map + ntfy->offset + 12);
+}
+
+/* NOTIFY on @subc, submitted at once: the notifier changes when the engine
+ * finished the commands before it
+ */
+static bool
+nv30_copy_notify(struct nv30_context *nv30, unsigned subc)
+{
+   struct nouveau_pushbuf *push = nv30->base.pushbuf;
+
+   if (!PUSH_SPACE(push, 4))
+      return false;
+   *nv30_copy_status(nv30->screen) = ~0u;
+   BEGIN_NV04(push, subc, NV04_GRAPH_NOTIFY, 1);
+   PUSH_DATA (push, NV04_GRAPH_NOTIFY_WRITE);
+   BEGIN_NV04(push, subc, NV04_GRAPH_NOP, 1);
+   PUSH_DATA (push, 0);
+   nv30->copy_locked = true;	/* the kick notify queues without locking */
+   PUSH_KICK(push);
+   nv30->copy_locked = false;
+   return true;
+}
+
+/* the context's released staging into the queue, its commands are submitted
+ * by the kick that follows (ntfy_lock held)
+ */
+static void
+nv30_copy_enqueue(struct nv30_context *nv30)
+{
+   struct util_dynarray *q = &nv30->screen->copy_queued;
+
+   util_dynarray_append_dynarray(q, &nv30->copy_pending);
+   util_dynarray_clear(&nv30->copy_pending);
+}
+
+/* advance the NOTIFY rounds without waiting (ntfy_lock held) */
+static void
+nv30_copy_poll(struct nv30_context *nv30)
+{
+   struct nv30_screen *screen = nv30->screen;
+
+   if (screen->copy_notify) {
+      if (*nv30_copy_status(screen) == ~0u)
+         return;
+      screen->copy_notify &= screen->copy_notify - 1;
+      if (screen->copy_notify) {
+         nv30_copy_notify(nv30, ffs(screen->copy_notify) - 1);
+         return;
+      }
+      nv30_copy_free(&screen->copy_inflight);
+   }
+
+   nv30_copy_enqueue(nv30);
+   if (!util_dynarray_num_elements(&screen->copy_queued, struct nv30_copy_item))
+      return;
+   util_dynarray_append_dynarray(&screen->copy_inflight, &screen->copy_queued);
+   util_dynarray_clear(&screen->copy_queued);
+   screen->copy_notify = (1 << NV30_SUBC_M2MF) | (1 << NV30_SUBC_SIFM);
+   if (!nv30_copy_notify(nv30, NV30_SUBC_M2MF))
+      screen->copy_notify = 0;
+}
+
+/* staging memory the copy engines may still read: freed once a NOTIFY
+ * after its commands completed
+ */
+void
+nv30_copy_release(struct nouveau_context *nv, struct nouveau_bo *bo,
+                  struct nouveau_mm_allocation *mm)
+{
+   struct nv30_context *nv30 = nv30_context(&nv->pipe);
+   struct nv30_screen *screen = nv30->screen;
+   struct nv30_copy_item it = { bo, mm };
+
+   util_dynarray_append(&nv30->copy_pending, it);
+   simple_mtx_lock(&screen->ntfy_lock);
+   nv30_copy_poll(nv30);
+   simple_mtx_unlock(&screen->ntfy_lock);
+}
+
+void
+nv30_copy_progress(struct nv30_context *nv30)
+{
+   simple_mtx_lock(&nv30->screen->ntfy_lock);
+   nv30_copy_poll(nv30);
+   simple_mtx_unlock(&nv30->screen->ntfy_lock);
+}
+
+/* commands of the released staging submitted: the next round covers it */
+void
+nv30_copy_kicked(struct nv30_context *nv30)
+{
+   if (!util_dynarray_num_elements(&nv30->copy_pending, struct nv30_copy_item))
+      return;
+   if (nv30->copy_locked) {
+      nv30_copy_enqueue(nv30);
+      return;
+   }
+   simple_mtx_lock(&nv30->screen->ntfy_lock);
+   nv30_copy_enqueue(nv30);
+   simple_mtx_unlock(&nv30->screen->ntfy_lock);
+}
+
+static void
+nv30_copy_spin(struct nv30_screen *screen, unsigned subc)
+{
+   volatile uint32_t *status = nv30_copy_status(screen);
+   const int64_t end = os_time_get_nano() + 2000000000ll;
+
+   for (unsigned n = 1; *status == ~0u; n++) {
+      if (n % 1024)
+         continue;
+      if (os_time_get_nano() > end) {
+         mesa_loge("nv30: copy engine %u notifier timed out", subc);
+         return;
+      }
+      sched_yield();
+   }
+}
+
+/* CPU wait for all M2MF and SIFM work before CPU access to GPU written data */
 void
 nv30_wait_copy_engines(struct nouveau_context *nv)
 {
    struct nv30_context *nv30 = nv30_context(&nv->pipe);
    struct nv30_screen *screen = nv30->screen;
-   struct nouveau_pushbuf *push = nv->pushbuf;
-   struct nv04_notify *ntfy = screen->ntfy->data;
-   volatile uint32_t *status =
-      (volatile uint32_t *)((char *)screen->notify->map + ntfy->offset + 12);
 
    if (!nv30->copy_engines)
       return;
 
    simple_mtx_lock(&screen->ntfy_lock);
-   u_foreach_bit(subc, nv30->copy_engines) {
-      if (!PUSH_SPACE(push, 4))
-         break;
-      *status = ~0u;
-      BEGIN_NV04(push, subc, NV04_GRAPH_NOTIFY, 1);
-      PUSH_DATA (push, NV04_GRAPH_NOTIFY_WRITE);
-      BEGIN_NV04(push, subc, NV04_GRAPH_NOP, 1);
-      PUSH_DATA (push, 0);
-      PUSH_KICK(push);
+   /* the outstanding round first, it shares the notifier */
+   while (screen->copy_notify) {
+      nv30_copy_spin(screen, ffs(screen->copy_notify) - 1);
+      screen->copy_notify &= screen->copy_notify - 1;
+      if (screen->copy_notify && !nv30_copy_notify(nv30, ffs(screen->copy_notify) - 1))
+         screen->copy_notify = 0;
+   }
+   nv30_copy_free(&screen->copy_inflight);
 
-      const int64_t end = os_time_get_nano() + 2000000000ll;
-      while (*status == ~0u) {
-         if (os_time_get_nano() > end) {
-            mesa_loge("nv30: copy engine %u notifier timed out", subc);
-            break;
-         }
-      }
+   nv30_copy_enqueue(nv30);
+   u_foreach_bit(subc, nv30->copy_engines) {
+      if (!nv30_copy_notify(nv30, subc))
+         break;
+      nv30_copy_spin(screen, subc);
    }
    nv30->copy_engines = 0;
    simple_mtx_unlock(&screen->ntfy_lock);

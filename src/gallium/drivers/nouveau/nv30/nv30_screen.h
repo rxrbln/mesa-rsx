@@ -28,6 +28,12 @@ struct nv30_screen {
 
    struct nouveau_object *ntfy;
    simple_mtx_t ntfy_lock;	/* copy engine waits on the ntfy notifier */
+   /* staging memory the copy engines read (struct nv30_copy_item): queued
+    * (commands submitted), inflight (covered by the NOTIFYs of copy_notify,
+    * the subchannels still to complete, the lowest one outstanding)
+    */
+   struct util_dynarray copy_queued, copy_inflight;
+   uint32_t copy_notify;
    struct nouveau_object *fence;
 
    struct nouveau_object *query;

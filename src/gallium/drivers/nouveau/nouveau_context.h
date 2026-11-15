@@ -9,6 +9,8 @@
 
 struct nv04_resource;
 
+struct nouveau_mm_allocation;
+
 struct nouveau_context {
    struct pipe_context pipe;
    struct nouveau_screen *screen;
@@ -28,6 +30,9 @@ struct nouveau_context {
                      struct nouveau_bo *src, unsigned, unsigned, unsigned);
    /* CPU wait for copy engine work that the fences do not order (NULL: none) */
    void (*wait_copy_engines)(struct nouveau_context *);
+   /* release staging memory the copy engines may still read (NULL: fence work) */
+   void (*copy_release)(struct nouveau_context *, struct nouveau_bo *,
+                        struct nouveau_mm_allocation *);
    void (*push_data)(struct nouveau_context *,
                      struct nouveau_bo *dst, unsigned, unsigned,
                      unsigned, const void *);

@@ -46,6 +46,9 @@ nv30_context_kick_notify(struct nouveau_pushbuf *push)
    if (!push->cur)
       return true;
 
+   if (!screen->drm->rsx)
+      nv30_copy_kicked(nv30_context(&p->context->pipe));
+
    if (!_nouveau_fence_next(p->context))
       return false;
    _nouveau_fence_update(screen, true);
@@ -85,6 +88,9 @@ nv30_context_flush(struct pipe_context *pipe, struct pipe_fence_handle **fence,
                         nv30->base.screen);
 
    PUSH_KICK(push);
+
+   if (nv30->base.copy_release)
+      nv30_copy_progress(nv30);
 
    nouveau_context_update_frame_stats(&nv30->base);
 }
@@ -155,6 +161,14 @@ static void
 nv30_context_destroy(struct pipe_context *pipe)
 {
    struct nv30_context *nv30 = nv30_context(pipe);
+
+   /* released staging: all copy work done, nothing else references it */
+   if (nv30->base.wait_copy_engines) {
+      nv30->copy_engines = (1 << NV30_SUBC_M2MF) | (1 << NV30_SUBC_SIFM);
+      nv30_wait_copy_engines(&nv30->base);
+   }
+   nv30_copy_free(&nv30->copy_pending);
+   util_dynarray_fini(&nv30->copy_pending);
 
    if (nv30->blitter)
       util_blitter_destroy(nv30->blitter);
@@ -299,8 +313,10 @@ nv30_context_create(struct pipe_screen *pscreen, void *priv, unsigned ctxflags)
    }
 
    /* kicks of the wait need the context fence */
-   if (!screen->base.drm->rsx)
+   if (!screen->base.drm->rsx) {
       nv30->base.wait_copy_engines = nv30_wait_copy_engines;
+      nv30->base.copy_release = nv30_copy_release;
+   }
 
    return pipe;
 }
