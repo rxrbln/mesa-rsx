@@ -1336,6 +1336,37 @@ choose_format_with_bindings(struct gl_context *ctx, GLint internalFormat,
                            bindings, ctx->Unpack.SwapBytes, true);
 }
 
+/* plain formats with the same channels, only stored in another order */
+static bool
+format_channel_order_only(enum pipe_format a, enum pipe_format b)
+{
+   const struct util_format_description *da = util_format_description(a);
+   const struct util_format_description *db = util_format_description(b);
+   unsigned c;
+
+   if (da->layout != UTIL_FORMAT_LAYOUT_PLAIN || db->layout != UTIL_FORMAT_LAYOUT_PLAIN ||
+       da->colorspace != db->colorspace || da->block.bits != db->block.bits ||
+       da->nr_channels != db->nr_channels)
+      return false;
+   for (c = 0; c < 4; c++) {
+      const unsigned sa = da->swizzle[c], sb = db->swizzle[c];
+
+      if ((sa <= PIPE_SWIZZLE_W) != (sb <= PIPE_SWIZZLE_W))
+         return false;
+      if (sa > PIPE_SWIZZLE_W) {
+         if (sa != sb)
+            return false;
+         continue;
+      }
+      if (da->channel[sa].type != db->channel[sb].type ||
+          da->channel[sa].normalized != db->channel[sb].normalized ||
+          da->channel[sa].pure_integer != db->channel[sb].pure_integer ||
+          da->channel[sa].size != db->channel[sb].size)
+         return false;
+   }
+   return true;
+}
+
 /**
  * Called via ctx->Driver.ChooseTextureFormat().
  */
@@ -1456,6 +1487,21 @@ st_ChooseTextureFormat(struct gl_context *ctx, GLenum target,
    if (pFormat == PIPE_FORMAT_NONE && !is_renderbuffer) {
       pFormat = choose_format_with_bindings(ctx, internalFormat, format, type,
                                             pTarget, PIPE_BIND_SAMPLER_VIEW);
+   }
+
+   /* a texture may still become a render target: of formats differing only
+    * in the channel order, one that can be rendered to
+    */
+   if (pFormat != PIPE_FORMAT_NONE &&
+       !(bindings & (PIPE_BIND_RENDER_TARGET | PIPE_BIND_DEPTH_STENCIL)) &&
+       !st->screen->is_format_supported(st->screen, pFormat, pTarget, 0, 0,
+                                        PIPE_BIND_RENDER_TARGET)) {
+      enum pipe_format rt = choose_format_with_bindings(ctx, internalFormat, format, type, pTarget,
+                                                        PIPE_BIND_SAMPLER_VIEW |
+                                                        PIPE_BIND_RENDER_TARGET);
+
+      if (rt != PIPE_FORMAT_NONE && format_channel_order_only(pFormat, rt))
+         pFormat = rt;
    }
 
    if (pFormat == PIPE_FORMAT_NONE) {
