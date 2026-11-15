@@ -592,7 +592,8 @@ nouveau_copy_buffer(struct nouveau_context *nv,
                     dst->bo, dst->offset + dstx, dst->domain,
                     src->bo, src->offset + srcx, src->domain, size);
 
-      dst->status |= NOUVEAU_BUFFER_STATUS_GPU_WRITING;
+      dst->status |= NOUVEAU_BUFFER_STATUS_GPU_WRITING |
+                     NOUVEAU_BUFFER_STATUS_DIRTY;
       nouveau_fence_ref(nv->fence, &dst->fence, nv->screen);
       nouveau_fence_ref(nv->fence, &dst->fence_wr, nv->screen);
 
