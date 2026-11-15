@@ -89,6 +89,10 @@ nv30_init_shader_caps(struct nv30_screen *screen)
       ((eng3d->oclass >= NV40_3D_CLASS) ? 224 : 32) * sizeof(float[4]);
    caps->max_const_buffers = 1;
    caps->max_temps = 32;
+   /* IF/ELSE branches: if-else trees of uniform arrays stay O(log n), not one
+    * CMP per element (NV40 class ends programs after a dynamic instruction limit)
+    */
+   caps->max_control_flow_depth = (eng3d->oclass >= NV40_3D_CLASS) ? 16 : 0;
    caps->max_texture_samplers =
    caps->max_sampler_views = 16;
    caps->supported_irs = (1 << PIPE_SHADER_IR_NIR) | (1 << PIPE_SHADER_IR_TGSI);
