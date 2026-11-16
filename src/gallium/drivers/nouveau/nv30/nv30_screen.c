@@ -386,6 +386,13 @@ nv30_screen_is_format_supported(struct pipe_screen *pscreen,
       bindings &= ~PIPE_BIND_INDEX_BUFFER;
    }
 
+   /* u_vbuf converts the other vertex formats to 32 bit components for the
+    * GPU, instead of the whole draw going through the FIFO
+    */
+   if ((bindings & PIPE_BIND_VERTEX_BUFFER) && UTIL_ARCH_BIG_ENDIAN &&
+       !nv30_screen(pscreen)->base.drm->rsx && !nv30_vtxfmt_be_native(format))
+      return false;
+
    /* NV40 class reads POT compressed 3D textures in the NV VTC layout (4
     * slices per block group), Mesa stores the slices planar
     */
