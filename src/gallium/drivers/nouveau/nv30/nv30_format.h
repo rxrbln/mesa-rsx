@@ -50,6 +50,7 @@ nv30_format(struct pipe_screen *pscreen, enum pipe_format format)
 unsigned nv30_rt_color_format(struct pipe_screen *pscreen, enum pipe_format format);
 
 extern const struct nv30_vtxfmt nv30_vtxfmt_table[];
+bool nv30_vtxfmt_be_native(enum pipe_format format);
 static inline const struct nv30_vtxfmt *
 nv30_vtxfmt(struct pipe_screen *pscreen, enum pipe_format format)
 {

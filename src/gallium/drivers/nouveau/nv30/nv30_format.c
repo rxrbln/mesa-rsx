@@ -160,6 +160,20 @@ nv30_format_table[PIPE_FORMAT_COUNT] = {
 #define _(a,b,c) [PIPE_FORMAT_##a] = {                                         \
    .hw = NV30_3D_VTXFMT_TYPE_##b | ((c) << NV30_3D_VTXFMT_SIZE__SHIFT)         \
 }
+/* big-endian NV40 hosts byte swap vertex fetches per 32 bit word: only arrays
+ * of 32 bit components read right
+ */
+bool
+nv30_vtxfmt_be_native(enum pipe_format format)
+{
+   const struct util_format_description *desc = util_format_description(format);
+
+   for (unsigned c = 0; c < desc->nr_channels; c++)
+      if (desc->channel[c].size != 32)
+         return false;
+   return true;
+}
+
 const struct nv30_vtxfmt
 nv30_vtxfmt_table[PIPE_FORMAT_COUNT] = {
    _(R8_UNORM            , U8_UNORM   , 1),

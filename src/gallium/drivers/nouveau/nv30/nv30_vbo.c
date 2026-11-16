@@ -220,7 +220,8 @@ nv30_vbo_be_arrays(struct nv30_vertex_stateobj *vertex)
 {
    for (unsigned i = 0; i < vertex->num_elements; i++) {
       const struct pipe_vertex_element *ve = &vertex->pipe[i];
-      if (vertex->strides[ve->vertex_buffer_index] && !(vertex->instanced & (1 << i)))
+      if (vertex->strides[ve->vertex_buffer_index] && !(vertex->instanced & (1 << i)) &&
+          !nv30_vtxfmt_be_native(ve->src_format))
          return true;
    }
    return false;
@@ -243,7 +244,7 @@ nv30_vbo_validate(struct nv30_context *nv30)
    }
 
    /* Big-endian NV40 hosts byte swap vertex fetches per 32 bit word and break
-    * smaller attributes, so their arrays go through the FIFO; the PS3 RSX
+    * 8 and 16 bit components, those arrays go through the FIFO; the PS3 RSX
     * reads big-endian arrays natively.
     */
    if (unlikely(vertex->need_conversion) ||
