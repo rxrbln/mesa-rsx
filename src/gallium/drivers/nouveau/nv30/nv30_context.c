@@ -42,6 +42,8 @@ nv30_context_kick_notify(struct nouveau_pushbuf *push)
    struct nouveau_pushbuf_priv *p = push->user_priv;
    struct nouveau_screen *screen = p->screen;
 
+   nv30_context(&p->context->pipe)->rendered = false;
+
    /* a flush before anything was written: no pushbuf buffer, nothing to fence */
    if (!push->cur)
       return true;

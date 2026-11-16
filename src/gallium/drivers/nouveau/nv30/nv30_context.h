@@ -49,6 +49,7 @@ struct nv30_context {
    uint32_t copy_engines;	/* subchannels of M2MF/SIFM work since the last wait */
    struct util_dynarray copy_pending;	/* released staging, commands not submitted */
    bool copy_locked;	/* kicking with the screen's ntfy_lock held */
+   bool rendered;	/* 3D writes since the last submission */
    struct blitter_context *blitter;
    struct primconvert_context *primconvert;	/* modes the hardware is not given */
 

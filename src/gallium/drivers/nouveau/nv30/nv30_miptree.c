@@ -820,6 +820,7 @@ nv30_framebuffer_written(struct nv30_context *nv30)
    struct pipe_framebuffer_state *fb = &nv30->framebuffer;
    unsigned i;
 
+   nv30->rendered = true;
    for (i = 0; i < fb->nr_cbufs; i++)
       nv30_miptree_written(fb->cbufs[i].texture);
    nv30_miptree_written(fb->zsbuf.texture);

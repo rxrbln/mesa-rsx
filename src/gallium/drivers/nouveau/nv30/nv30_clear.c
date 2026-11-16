@@ -288,6 +288,7 @@ nv30_clear_render_target(struct pipe_context *pipe, struct pipe_surface *ps,
                     NV30_3D_CLEAR_BUFFERS_COLOR_B |
                     NV30_3D_CLEAR_BUFFERS_COLOR_A);
    nv30_tile_fence(nv30, ps->texture);
+   nv30->rendered = true;
 
    nv30->dirty |= NV30_NEW_FRAMEBUFFER | NV30_NEW_SCISSOR;
    nv30->state.scissor_off = 0;
@@ -366,6 +367,7 @@ nv30_clear_depth_stencil(struct pipe_context *pipe, struct pipe_surface *ps,
    BEGIN_NV04(push, NV30_3D(CLEAR_BUFFERS), 1);
    PUSH_DATA (push, mode);
    nv30_tile_fence(nv30, ps->texture);
+   nv30->rendered = true;
 
    nv30->dirty |= NV30_NEW_FRAMEBUFFER | NV30_NEW_SCISSOR | NV30_NEW_ZSA;
    nv30->state.scissor_off = 0;

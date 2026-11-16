@@ -405,6 +405,7 @@ nv30_transfer_rect_blit(XFER_ARGS)
    PUSH_DATA (push, (dst->y1 << 16) | dst->x0);
    BEGIN_NV04(push, NV30_3D(VERTEX_BEGIN_END), 1);
    PUSH_DATA (push, NV30_3D_VERTEX_BEGIN_END_STOP);
+   nv30->rendered = true;
 }
 
 static bool
@@ -737,6 +738,13 @@ nv30_transfer_rect(struct nv30_context *nv30, enum nv30_transfer_filter filter,
 
    for (method = methods; method->possible; method++) {
       if (method->possible(nv30, filter, src, dst)) {
+         /* G70: M2MF and SIFM run ahead of 3D rendering of the same
+          * submission (draw-copypixels-sync with arrays fetched by the GPU)
+          */
+         if (method->execute != nv30_transfer_rect_blit &&
+             method->execute != nv30_transfer_rect_cpu &&
+             nv30->rendered && !nv30->screen->base.drm->rsx)
+            PUSH_KICK(nv30->base.pushbuf);
          method->execute(nv30, filter, src, dst);
          return;
       }
