@@ -50,6 +50,7 @@ struct nv30_context {
    struct util_dynarray copy_pending;	/* released staging, commands not submitted */
    bool copy_locked;	/* kicking with the screen's ntfy_lock held */
    bool rendered;	/* 3D writes since the last submission */
+   unsigned kicks;	/* submissions of this context */
    struct blitter_context *blitter;
    struct primconvert_context *primconvert;	/* modes the hardware is not given */
 

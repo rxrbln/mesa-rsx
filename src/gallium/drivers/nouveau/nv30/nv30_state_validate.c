@@ -46,13 +46,6 @@ nv30_validate_fb(struct nv30_context *nv30)
    int x = 0;
    int y = 0;
 
-   /* the G70 writes pending color of the previous render targets into the
-    * new ones (fbo-3d slices, fbo-cubemap levels) and samples a texture
-    * before its rendering landed (fbo-flushing-2); a submission ends them
-    */
-   if (eng3d->oclass >= NV40_3D_CLASS && !nv30->screen->base.drm->rsx)
-      PUSH_KICK(push);
-
    nv30->state.rt_enable = (NV30_3D_RT_ENABLE_COLOR0 << fb->nr_cbufs) - 1;
    if (nv30->state.rt_enable > 1)
       nv30->state.rt_enable |= NV30_3D_RT_ENABLE_MRT;
@@ -554,15 +547,10 @@ nv30_state_unknown(struct nv30_context *nv30)
 }
 
 static void
-nv30_state_context_switch(struct nv30_context *nv30)
+nv30_state_dirty_all(struct nv30_context *nv30)
 {
-   struct nv30_context *prev = nv30->screen->cur_ctx;
    bool nv40 = nv30->screen->eng3d->oclass >= NV40_3D_CLASS;
 
-   if (prev)
-      nv30->state = prev->state;
-   else
-      nv30_state_unknown(nv30);
    nv30->dirty = NV30_NEW_ALL;
    /* the texture units hold the previous context's textures, possibly freed
     * ones: all units, 16 fragment and 4 vertex ones on NV40
@@ -585,6 +573,18 @@ nv30_state_context_switch(struct nv30_context *nv30)
       nv30->dirty &= ~NV30_NEW_RASTERIZER;
    if (!nv30->zsa)
       nv30->dirty &= ~NV30_NEW_ZSA;
+}
+
+static void
+nv30_state_context_switch(struct nv30_context *nv30)
+{
+   struct nv30_context *prev = nv30->screen->cur_ctx;
+
+   if (prev)
+      nv30->state = prev->state;
+   else
+      nv30_state_unknown(nv30);
+   nv30_state_dirty_all(nv30);
 
    nv30->screen->cur_ctx = nv30;
 }
@@ -596,10 +596,14 @@ nv30_state_validate(struct nv30_context *nv30, uint32_t mask, bool hwtnl)
    struct nouveau_bufctx *bctx = nv30->bufctx;
    struct nouveau_bufref *bref;
    struct state_validate *validate;
+   const uint32_t mask_all = mask;
+   bool retried = false;
+   unsigned kicks;
 
    if (nv30->screen->cur_ctx != nv30)
       nv30_state_context_switch(nv30);
 
+retry:
    if (hwtnl) {
       nv30->draw_dirty |= nv30->dirty;
       if (nv30->draw_flags) {
@@ -616,6 +620,15 @@ nv30_state_validate(struct nv30_context *nv30, uint32_t mask, bool hwtnl)
 
    mask &= nv30->dirty;
 
+   /* the G70 writes pending color of the previous render targets into the
+    * new ones (fbo-3d slices, fbo-cubemap levels) and samples a texture
+    * before its rendering landed (fbo-flushing-2); a submission ends them
+    */
+   if ((mask & NV30_NEW_FRAMEBUFFER) &&
+       nv30->screen->eng3d->oclass >= NV40_3D_CLASS && !nv30->screen->base.drm->rsx)
+      PUSH_KICK(push);
+   kicks = nv30->kicks;
+
    if (mask) {
       while (validate->func) {
          if (mask & validate->mask)
@@ -630,6 +643,17 @@ nv30_state_validate(struct nv30_context *nv30, uint32_t mask, bool hwtnl)
    if (PUSH_VAL(push)) {
       nouveau_pushbuf_bufctx(push, NULL);
       return false;
+   }
+
+   /* A submission during validation (push space, the kernel's relocation
+    * limit) left the state in the previous one: draws lost on the G70.
+    */
+   if (nv30->kicks != kicks && !retried) {
+      nouveau_pushbuf_bufctx(push, NULL);
+      nv30_state_dirty_all(nv30);
+      mask = mask_all;
+      retried = true;
+      goto retry;
    }
 
    /*XXX*/
