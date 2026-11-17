@@ -91,6 +91,10 @@ nv30_context_flush(struct pipe_context *pipe, struct pipe_fence_handle **fence,
 
    PUSH_KICK(push);
 
+   /* glFinish: the fence does not cover the copy engines (desktop NV40) */
+   if ((flags & PIPE_FLUSH_HINT_FINISH) && nv30->base.wait_copy_engines)
+      nv30->base.wait_copy_engines(&nv30->base);
+
    if (nv30->base.copy_release)
       nv30_copy_progress(nv30);
 
