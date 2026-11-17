@@ -784,7 +784,7 @@ nv30_stage_get(struct nv30_screen *screen, uint32_t size)
 {
    struct nouveau_bo *bo = NULL;
 
-   simple_mtx_lock(&screen->ntfy_lock);
+   mtx_lock(&screen->ntfy_lock);
    util_dynarray_foreach(&screen->stage_cache, struct nouveau_bo *, b) {
       if ((*b)->size >= size && (*b)->size / 2 < size) {
          bo = *b;
@@ -793,7 +793,7 @@ nv30_stage_get(struct nv30_screen *screen, uint32_t size)
          break;
       }
    }
-   simple_mtx_unlock(&screen->ntfy_lock);
+   mtx_unlock(&screen->ntfy_lock);
    return bo;
 }
 
@@ -895,19 +895,19 @@ nv30_copy_release(struct nouveau_context *nv, struct nouveau_bo *bo,
    struct nv30_copy_item it = { bo, mm };
 
    util_dynarray_append(&nv30->copy_pending, it);
-   simple_mtx_lock(&screen->ntfy_lock);
+   mtx_lock(&screen->ntfy_lock);
    screen->copy_bytes += size;
    if (screen->copy_bytes >= NV30_COPY_ROUND_BYTES)
       nv30_copy_poll(nv30);
-   simple_mtx_unlock(&screen->ntfy_lock);
+   mtx_unlock(&screen->ntfy_lock);
 }
 
 void
 nv30_copy_progress(struct nv30_context *nv30)
 {
-   simple_mtx_lock(&nv30->screen->ntfy_lock);
+   mtx_lock(&nv30->screen->ntfy_lock);
    nv30_copy_poll(nv30);
-   simple_mtx_unlock(&nv30->screen->ntfy_lock);
+   mtx_unlock(&nv30->screen->ntfy_lock);
 }
 
 /* commands of the released staging submitted: the next round covers it */
@@ -920,9 +920,13 @@ nv30_copy_kicked(struct nv30_context *nv30)
       nv30_copy_enqueue(nv30);
       return;
    }
-   simple_mtx_lock(&nv30->screen->ntfy_lock);
+   /* kicks hold the fence lock, ntfy_lock holders kick: a busy lock leaves
+    * the staging pending for a later round (no lock order inversion)
+    */
+   if (mtx_trylock(&nv30->screen->ntfy_lock) != thrd_success)
+      return;
    nv30_copy_enqueue(nv30);
-   simple_mtx_unlock(&nv30->screen->ntfy_lock);
+   mtx_unlock(&nv30->screen->ntfy_lock);
 }
 
 static void
@@ -952,7 +956,7 @@ nv30_wait_copy_engines(struct nouveau_context *nv)
    if (!nv30->copy_engines)
       return;
 
-   simple_mtx_lock(&screen->ntfy_lock);
+   mtx_lock(&screen->ntfy_lock);
    /* the outstanding round first, it shares the notifier */
    while (screen->copy_notify) {
       nv30_copy_spin(screen, ffs(screen->copy_notify) - 1);
@@ -969,7 +973,7 @@ nv30_wait_copy_engines(struct nouveau_context *nv)
       nv30_copy_spin(screen, subc);
    }
    nv30->copy_engines = 0;
-   simple_mtx_unlock(&screen->ntfy_lock);
+   mtx_unlock(&screen->ntfy_lock);
 }
 
 void
