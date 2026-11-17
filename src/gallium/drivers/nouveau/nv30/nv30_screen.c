@@ -144,7 +144,11 @@ nv30_init_screen_caps(struct nv30_screen *screen)
    caps->query_memory_info = true;
    caps->polygon_stipple = true;
    caps->vertex_input_alignment = PIPE_VERTEX_INPUT_ALIGNMENT_4BYTE;
-   caps->texture_transfer_modes = PIPE_TEXTURE_TRANSFER_BLIT;
+   /* desktop NV40 submits at render target changes: uploads converted by
+    * the CPU into the staging memory (tyrquake lightmaps) beat 3D blits
+    */
+   caps->texture_transfer_modes = eng3d->oclass >= NV40_3D_CLASS && !screen->base.drm->rsx ?
+      0 : PIPE_TEXTURE_TRANSFER_BLIT;
    /* nv35 capabilities */
    caps->depth_bounds_test =
       eng3d->oclass == NV35_3D_CLASS || eng3d->oclass >= NV40_3D_CLASS;
