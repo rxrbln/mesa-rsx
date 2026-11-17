@@ -88,6 +88,7 @@ struct nv30_transfer {
    struct nv30_rect img;
    struct nv30_rect tmp;
    struct nouveau_mm_allocation *mm;	/* of tmp.bo, NULL for a whole bo */
+   struct pipe_resource *resolved;	/* read copy of a multisampled resource */
    unsigned nblocksx;
    unsigned nblocksy;
 };
@@ -178,7 +179,8 @@ nv30_resource_copy_region(struct pipe_context *pipe,
 
 static void
 nv30_resource_resolve(struct nv30_context *nv30,
-                      const struct pipe_blit_info *info)
+                      const struct pipe_blit_info *info,
+                      enum nv30_transfer_filter filter)
 {
    struct nv30_miptree *src_mt = nv30_miptree(info->src.resource);
    struct nv30_rect src, dst;
@@ -189,12 +191,18 @@ nv30_resource_resolve(struct nv30_context *nv30,
    define_rect(info->dst.resource, 0, info->dst.box.z, info->dst.box.x,
       info->dst.box.y, info->dst.box.width, info->dst.box.height, &dst);
 
+   const unsigned y0 = src.y0, dx0 = dst.x0, dy0 = dst.y0, dbase = dst.offset;
+
    x0 = src.x0;
    x1 = src.x1;
    y1 = src.y1;
 
-   /* On nv3x we must use sifm which is restricted to 1024x1024 tiles */
-   for (y = src.y0; y < y1; y += h) {
+   /* On nv3x we must use sifm which is restricted to 1024x1024 tiles; the
+    * destination at its own position (map resolves start at 0, 0)
+    */
+   for (y = y0; y < y1; y += h) {
+      const unsigned ty = dy0 + ((y - y0) >> src_mt->ms_y);
+
       h = y1 - y;
       if (h > 1024)
          h = 1024;
@@ -203,10 +211,9 @@ nv30_resource_resolve(struct nv30_context *nv30,
       src.y1 = h;
       src.h = h;
 
-      dst.y1 = dst.y0 + (h >> src_mt->ms_y);
-      dst.h = h >> src_mt->ms_y;
-
       for (x = x0; x < x1; x += w) {
+         const unsigned tx = dx0 + ((x - x0) >> src_mt->ms_x);
+
          w = x1 - x;
          if (w > 1024)
             w = 1024;
@@ -216,12 +223,19 @@ nv30_resource_resolve(struct nv30_context *nv30,
          src.x1 = w;
          src.w = w;
 
-         dst.offset = (y >> src_mt->ms_y) * dst.pitch +
-                      (x >> src_mt->ms_x) * dst.cpp;
-         dst.x1 = dst.x0 + (w >> src_mt->ms_x);
-         dst.w = w >> src_mt->ms_x;
+         if (dst.pitch) {
+            dst.offset = dbase + ty * dst.pitch + tx * dst.cpp;
+            dst.x0 = dst.y0 = 0;
+            dst.w = dst.x1 = w >> src_mt->ms_x;
+            dst.h = dst.y1 = h >> src_mt->ms_y;
+         } else {
+            dst.x0 = tx;
+            dst.y0 = ty;
+            dst.x1 = tx + (w >> src_mt->ms_x);
+            dst.y1 = ty + (h >> src_mt->ms_y);
+         }
 
-         nv30_transfer_rect(nv30, BILINEAR, &src, &dst);
+         nv30_transfer_rect(nv30, filter, &src, &dst);
       }
    }
    nv30_tile_fence(nv30, info->src.resource);
@@ -300,12 +314,23 @@ nv30_blit(struct pipe_context *pipe,
 
    nv30_zcull_touch(nv30, info.dst.resource);
    if (info.src.resource->nr_samples > 1 &&
-       info.dst.resource->nr_samples <= 1 &&
-       !util_format_is_depth_or_stencil(info.src.resource->format) &&
-       !util_format_is_pure_integer(info.src.resource->format)) {
-      if (!info.render_condition_enable || nv30_render_condition_passes(nv30))
-         nv30_resource_resolve(nv30, blit_info);
-      return;
+       info.dst.resource->nr_samples <= 1) {
+      const struct util_format_description *desc =
+         util_format_description(info.src.resource->format);
+      const bool zs = util_format_is_depth_or_stencil(info.src.resource->format);
+      const unsigned zs_mask = (util_format_has_depth(desc) ? PIPE_MASK_Z : 0) |
+                               (util_format_has_stencil(desc) ? PIPE_MASK_S : 0);
+
+      /* colors averaged; depth, stencil and integers take one sample of the
+       * pixel, all components of the format at once
+       */
+      if (!zs || (info.mask & PIPE_MASK_ZS) == zs_mask) {
+         if (!info.render_condition_enable || nv30_render_condition_passes(nv30))
+            nv30_resource_resolve(nv30, blit_info,
+                                  zs || util_format_is_pure_integer(info.src.resource->format) ?
+                                  NEAREST : BILINEAR);
+         return;
+      }
    }
 
    if (util_try_blit_via_copy_region(pipe, &info, nv30->render_cond_query != NULL)) {
@@ -406,6 +431,44 @@ nv30_miptree_transfer_map(struct pipe_context *pipe, struct pipe_resource *pt,
    define_rect(pt, level, box->z, box->x, box->y,
                box->width, box->height, &tx->img);
 
+   /* the samples are a 2x surface: reads come from a resolved copy */
+   if (pt->nr_samples > 1) {
+      const bool one = util_format_is_depth_or_stencil(pt->format) ||
+                       util_format_is_pure_integer(pt->format);
+      struct pipe_resource tmpl = *pt;
+      struct pipe_blit_info bi;
+
+      tmpl.target = PIPE_TEXTURE_2D;
+      tmpl.width0 = box->width;
+      tmpl.height0 = box->height;
+      tmpl.depth0 = 1;
+      tmpl.array_size = 1;
+      tmpl.last_level = 0;
+      tmpl.nr_samples = tmpl.nr_storage_samples = 0;
+      tmpl.bind &= PIPE_BIND_RENDER_TARGET | PIPE_BIND_DEPTH_STENCIL | PIPE_BIND_SAMPLER_VIEW;
+      tx->resolved = pipe->screen->resource_create(pipe->screen, &tmpl);
+      if (!tx->resolved) {
+         pipe_resource_reference(&tx->base.resource, NULL);
+         FREE(tx);
+         return NULL;
+      }
+      if (usage & PIPE_MAP_READ) {
+         memset(&bi, 0, sizeof(bi));
+         bi.src.resource = pt;
+         bi.src.format = pt->format;
+         bi.src.box = *box;
+         bi.dst.resource = tx->resolved;
+         bi.dst.format = pt->format;
+         u_box_2d(0, 0, box->width, box->height, &bi.dst.box);
+         bi.mask = util_format_get_mask(pt->format);
+         nv30_resource_resolve(nv30, &bi, one ? NEAREST : BILINEAR);
+         /* the readback copy below may run on the other copy engine */
+         if (nv30->base.wait_copy_engines)
+            nv30->base.wait_copy_engines(&nv30->base);
+      }
+      define_rect(tx->resolved, 0, 0, 0, 0, box->width, box->height, &tx->img);
+   }
+
    /* staging from the GART sub-allocator: a kernel buffer per transfer cost
     * most of small uploads (glBitmap)
     */
@@ -417,6 +480,7 @@ nv30_miptree_transfer_map(struct pipe_context *pipe, struct pipe_resource *pt,
                                    tx->base.layer_stride * tx->base.box.depth,
                                    &tx->tmp.bo, &base);
    if (!tx->tmp.bo) {
+      pipe_resource_reference(&tx->resolved, NULL);
       pipe_resource_reference(&tx->base.resource, NULL);
       FREE(tx);
       return NULL;
@@ -474,6 +538,7 @@ nv30_miptree_transfer_map(struct pipe_context *pipe, struct pipe_resource *pt,
       if (tx->mm)
          nouveau_mm_free(tx->mm);
       nouveau_bo_ref(NULL, &tx->tmp.bo);
+      pipe_resource_reference(&tx->resolved, NULL);
       pipe_resource_reference(&tx->base.resource, NULL);
       FREE(tx);
       return NULL;
@@ -506,6 +571,19 @@ nv30_miptree_transfer_unmap(struct pipe_context *pipe,
             tx->img.offset += mt->layer_size;
          tx->tmp.offset += tx->base.layer_stride;
       }
+
+      /* multisampled: every sample of a pixel takes the written value */
+      if (tx->resolved) {
+         struct nv30_rect src, dst;
+
+         if (nv30->base.wait_copy_engines)
+            nv30->base.wait_copy_engines(&nv30->base);
+         define_rect(tx->resolved, 0, 0, 0, 0,
+                     tx->base.box.width, tx->base.box.height, &src);
+         define_rect(&mt->base.base, tx->base.level, tx->base.box.z, tx->base.box.x,
+                     tx->base.box.y, tx->base.box.width, tx->base.box.height, &dst);
+         nv30_transfer_rect(nv30, NEAREST, &src, &dst);
+      }
       nv30_tile_fence(nv30, &mt->base.base);
 
       /* Allow the copies above to finish executing before freeing the source */
@@ -523,6 +601,7 @@ nv30_miptree_transfer_unmap(struct pipe_context *pipe,
          nouveau_mm_free(tx->mm);
       nouveau_bo_ref(NULL, &tx->tmp.bo);
    }
+   pipe_resource_reference(&tx->resolved, NULL);
    pipe_resource_reference(&ptx->resource, NULL);
    FREE(tx);
 }
