@@ -676,20 +676,25 @@ retry:
       PUSH_DATA (push, 0);
    }
 
+   /* per draw: one lock, buffers already on the current fence untouched */
+   simple_mtx_lock(&nv30->base.screen->fence.lock);
    LIST_FOR_EACH_ENTRY(bref, &bctx->current, thead) {
       struct nv04_resource *res = bref->priv;
       if (res && res->mm) {
-         nouveau_fence_ref(nv30->base.fence, &res->fence, nv30->base.screen);
+         if (res->fence != nv30->base.fence)
+            _nouveau_fence_ref(nv30->base.fence, &res->fence);
 
          if (bref->flags & NOUVEAU_BO_RD)
             res->status |= NOUVEAU_BUFFER_STATUS_GPU_READING;
 
          if (bref->flags & NOUVEAU_BO_WR) {
-            nouveau_fence_ref(nv30->base.fence, &res->fence_wr, nv30->base.screen);
+            if (res->fence_wr != nv30->base.fence)
+               _nouveau_fence_ref(nv30->base.fence, &res->fence_wr);
             res->status |= NOUVEAU_BUFFER_STATUS_GPU_WRITING;
          }
       }
    }
+   simple_mtx_unlock(&nv30->base.screen->fence.lock);
 
    return true;
 }
