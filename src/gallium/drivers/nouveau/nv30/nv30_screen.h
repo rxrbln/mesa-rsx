@@ -35,6 +35,9 @@ struct nv30_screen {
    struct util_dynarray copy_queued, copy_inflight;
    uint32_t copy_notify;
    uint64_t copy_bytes;	/* released staging not in a NOTIFY round yet */
+   /* large staging buffers (beyond the sub-allocator) kept for reuse */
+   struct util_dynarray stage_cache;
+   uint64_t stage_cache_bytes;
    struct nouveau_object *fence;
 
    struct nouveau_object *query;

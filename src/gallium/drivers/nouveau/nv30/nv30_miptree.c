@@ -409,9 +409,13 @@ nv30_miptree_transfer_map(struct pipe_context *pipe, struct pipe_resource *pt,
    /* staging from the GART sub-allocator: a kernel buffer per transfer cost
     * most of small uploads (glBitmap)
     */
-   tx->mm = nouveau_mm_allocate(nv30->screen->base.mm_GART,
-                                tx->base.layer_stride * tx->base.box.depth,
-                                &tx->tmp.bo, &base);
+   base = 0;
+   if (nv30->base.copy_release)
+      tx->tmp.bo = nv30_stage_get(nv30->screen, tx->base.layer_stride * tx->base.box.depth);
+   if (!tx->tmp.bo)
+      tx->mm = nouveau_mm_allocate(nv30->screen->base.mm_GART,
+                                   tx->base.layer_stride * tx->base.box.depth,
+                                   &tx->tmp.bo, &base);
    if (!tx->tmp.bo) {
       pipe_resource_reference(&tx->base.resource, NULL);
       FREE(tx);

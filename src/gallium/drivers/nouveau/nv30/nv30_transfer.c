@@ -773,12 +773,42 @@ struct nv30_copy_item {
    struct nouveau_mm_allocation *mm;
 };
 
+/* Large staging buffers have no sub-allocator slab: a new one per transfer
+ * cost the page allocation, zeroing and faults (streaming-texture-leak).
+ * Up to NV30_STAGE_CACHE_BYTES of them are kept, with ntfy_lock held.
+ */
+#define NV30_STAGE_CACHE_BYTES (16u << 20)
+
+struct nouveau_bo *
+nv30_stage_get(struct nv30_screen *screen, uint32_t size)
+{
+   struct nouveau_bo *bo = NULL;
+
+   simple_mtx_lock(&screen->ntfy_lock);
+   util_dynarray_foreach(&screen->stage_cache, struct nouveau_bo *, b) {
+      if ((*b)->size >= size && (*b)->size / 2 < size) {
+         bo = *b;
+         *b = util_dynarray_pop(&screen->stage_cache, struct nouveau_bo *);
+         screen->stage_cache_bytes -= bo->size;
+         break;
+      }
+   }
+   simple_mtx_unlock(&screen->ntfy_lock);
+   return bo;
+}
+
+/* @screen with ntfy_lock held keeps large buffers, NULL frees all */
 void
-nv30_copy_free(struct util_dynarray *items)
+nv30_copy_free(struct nv30_screen *screen, struct util_dynarray *items)
 {
    util_dynarray_foreach(items, struct nv30_copy_item, it) {
-      if (it->mm)
+      if (it->mm) {
          nouveau_mm_free(it->mm);
+      } else if (screen && screen->stage_cache_bytes + it->bo->size <= NV30_STAGE_CACHE_BYTES) {
+         util_dynarray_append(&screen->stage_cache, it->bo);
+         screen->stage_cache_bytes += it->bo->size;
+         continue;
+      }
       nouveau_bo_ref(NULL, &it->bo);
    }
    util_dynarray_clear(items);
@@ -838,7 +868,7 @@ nv30_copy_poll(struct nv30_context *nv30)
          nv30_copy_notify(nv30, ffs(screen->copy_notify) - 1);
          return;
       }
-      nv30_copy_free(&screen->copy_inflight);
+      nv30_copy_free(screen, &screen->copy_inflight);
    }
 
    nv30_copy_enqueue(nv30);
@@ -930,7 +960,7 @@ nv30_wait_copy_engines(struct nouveau_context *nv)
       if (screen->copy_notify && !nv30_copy_notify(nv30, ffs(screen->copy_notify) - 1))
          screen->copy_notify = 0;
    }
-   nv30_copy_free(&screen->copy_inflight);
+   nv30_copy_free(screen, &screen->copy_inflight);
 
    nv30_copy_enqueue(nv30);
    u_foreach_bit(subc, nv30->copy_engines) {

@@ -48,6 +48,7 @@ void nv30_copy_progress(struct nv30_context *nv30);
 void nv30_copy_release(struct nouveau_context *nv, struct nouveau_bo *bo,
                        struct nouveau_mm_allocation *mm, uint32_t size);
 void nv30_copy_kicked(struct nv30_context *nv30);
-void nv30_copy_free(struct util_dynarray *items);
+void nv30_copy_free(struct nv30_screen *screen, struct util_dynarray *items);
+struct nouveau_bo *nv30_stage_get(struct nv30_screen *screen, uint32_t size);
 
 #endif

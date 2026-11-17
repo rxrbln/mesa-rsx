@@ -169,7 +169,7 @@ nv30_context_destroy(struct pipe_context *pipe)
       nv30->copy_engines = (1 << NV30_SUBC_M2MF) | (1 << NV30_SUBC_SIFM);
       nv30_wait_copy_engines(&nv30->base);
    }
-   nv30_copy_free(&nv30->copy_pending);
+   nv30_copy_free(NULL, &nv30->copy_pending);
    util_dynarray_fini(&nv30->copy_pending);
 
    if (nv30->blitter)
