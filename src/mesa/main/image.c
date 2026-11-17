@@ -31,6 +31,7 @@
 
 
 #include "util/glheader.h"
+#include "util/bitscan.h"
 #include "colormac.h"
 #include "glformats.h"
 #include "image.h"
@@ -414,7 +415,21 @@ _mesa_expand_bitmap(GLsizei width, GLsizei height,
    for (row = 0; row < height; row++) {
       const GLubyte *src = srcRow;
 
-      if (unpack->LsbFirst) {
+      if (!(unpack->SkipPixels & 0x7)) {
+         /* whole source bytes: zero bytes skipped, only set bits written */
+         for (col = 0; col < width; col += 8) {
+            unsigned bits = *src++;
+            const unsigned n = width - col;
+
+            if (n < 8)
+               bits &= unpack->LsbFirst ? (1u << n) - 1 : (0xff00u >> n) & 0xff;
+            while (bits) {
+               const unsigned b = u_bit_scan(&bits);
+               dstRow[col + (unpack->LsbFirst ? b : 7 - b)] = onValue;
+            }
+         }
+      }
+      else if (unpack->LsbFirst) {
          /* Lsb first */
          GLubyte mask = 1U << (unpack->SkipPixels & 0x7);
          for (col = 0; col < width; col++) {
