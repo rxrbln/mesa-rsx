@@ -386,8 +386,8 @@ nv30_screen_is_format_supported(struct pipe_screen *pscreen,
       bindings &= ~PIPE_BIND_INDEX_BUFFER;
    }
 
-   /* u_vbuf converts the other vertex formats to 32 bit components for the
-    * GPU, instead of the whole draw going through the FIFO
+   /* The big-endian G70 reads 8 and 16 bit components right but slowly
+    * (Quake 3: 161 fps, 237 with u_vbuf converting them to 32 bit).
     */
    if ((bindings & PIPE_BIND_VERTEX_BUFFER) && UTIL_ARCH_BIG_ENDIAN &&
        !nv30_screen(pscreen)->base.drm->rsx && !nv30_vtxfmt_be_native(format))
