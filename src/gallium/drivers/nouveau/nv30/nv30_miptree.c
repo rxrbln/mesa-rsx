@@ -33,6 +33,7 @@
 #include "nv30/nv30_screen.h"
 #include "nv30/nv30_context.h"
 #include "nv30/nv30_format.h"
+#include "nouveau_mm.h"
 #include "nv30/nv30_resource.h"
 #include "nv30/nv30_transfer.h"
 #include "nv30/nv30_winsys.h"
@@ -86,6 +87,7 @@ struct nv30_transfer {
    struct pipe_transfer base;
    struct nv30_rect img;
    struct nv30_rect tmp;
+   struct nouveau_mm_allocation *mm;	/* of tmp.bo, NULL for a whole bo */
    unsigned nblocksx;
    unsigned nblocksy;
 };
@@ -379,10 +381,10 @@ nv30_miptree_transfer_map(struct pipe_context *pipe, struct pipe_resource *pt,
                           struct pipe_transfer **ptransfer)
 {
    struct nv30_context *nv30 = nv30_context(pipe);
-   struct nouveau_device *dev = nv30->screen->base.device;
    struct nv30_miptree *mt = nv30_miptree(pt);
    struct nv30_transfer *tx;
    unsigned access = 0;
+   uint32_t base;
    int ret;
 
    tx = CALLOC_STRUCT(nv30_transfer);
@@ -403,17 +405,20 @@ nv30_miptree_transfer_map(struct pipe_context *pipe, struct pipe_resource *pt,
    define_rect(pt, level, box->z, box->x, box->y,
                box->width, box->height, &tx->img);
 
-   ret = nouveau_bo_new(dev, NOUVEAU_BO_GART | NOUVEAU_BO_MAP, 0,
-                        tx->base.layer_stride * tx->base.box.depth, NULL,
-                        &tx->tmp.bo);
-   if (ret) {
+   /* staging from the GART sub-allocator: a kernel buffer per transfer cost
+    * most of small uploads (glBitmap)
+    */
+   tx->mm = nouveau_mm_allocate(nv30->screen->base.mm_GART,
+                                tx->base.layer_stride * tx->base.box.depth,
+                                &tx->tmp.bo, &base);
+   if (!tx->tmp.bo) {
       pipe_resource_reference(&tx->base.resource, NULL);
       FREE(tx);
       return NULL;
    }
 
    tx->tmp.domain = NOUVEAU_BO_GART;
-   tx->tmp.offset = 0;
+   tx->tmp.offset = base;
    tx->tmp.pitch  = tx->base.stride;
    tx->tmp.cpp    = tx->img.cpp;
    tx->tmp.w      = tx->nblocksx;
@@ -442,31 +447,35 @@ nv30_miptree_transfer_map(struct pipe_context *pipe, struct pipe_resource *pt,
       }
       tx->img.z = z;
       tx->img.offset = offset;
-      tx->tmp.offset = 0;
+      tx->tmp.offset = base;
       nv30_tile_fence(nv30, pt);
       if (nv30->base.wait_copy_engines)
          nv30->base.wait_copy_engines(&nv30->base);
    }
 
-   if (tx->tmp.bo->map) {
+   /* the range is new: only reads wait for the copy into it (the whole
+    * slab, rare)
+    */
+   if (tx->tmp.bo->map && !(usage & PIPE_MAP_READ)) {
       *ptransfer = &tx->base;
-      return tx->tmp.bo->map;
+      return (uint8_t *)tx->tmp.bo->map + base;
    }
 
    if (usage & PIPE_MAP_READ)
       access |= NOUVEAU_BO_RD;
-   if (usage & PIPE_MAP_WRITE)
-      access |= NOUVEAU_BO_WR;
 
    ret = BO_MAP(nv30->base.screen, tx->tmp.bo, access, nv30->base.client);
    if (ret) {
+      if (tx->mm)
+         nouveau_mm_free(tx->mm);
+      nouveau_bo_ref(NULL, &tx->tmp.bo);
       pipe_resource_reference(&tx->base.resource, NULL);
       FREE(tx);
       return NULL;
    }
 
    *ptransfer = &tx->base;
-   return tx->tmp.bo->map;
+   return (uint8_t *)tx->tmp.bo->map + base;
 }
 
 void
@@ -495,12 +504,18 @@ nv30_miptree_transfer_unmap(struct pipe_context *pipe,
       nv30_tile_fence(nv30, &mt->base.base);
 
       /* Allow the copies above to finish executing before freeing the source */
-      if (nv30->base.copy_release)
-         nv30->base.copy_release(&nv30->base, tx->tmp.bo, NULL);
-      else
+      if (nv30->base.copy_release) {
+         nv30->base.copy_release(&nv30->base, tx->tmp.bo, tx->mm,
+                                 tx->base.layer_stride * tx->base.box.depth);
+      } else {
+         if (tx->mm)
+            nouveau_fence_work(nv30->base.fence, nouveau_mm_free_work, tx->mm);
          nouveau_fence_work(nv30->base.fence,
                             nouveau_fence_unref_bo, tx->tmp.bo);
+      }
    } else {
+      if (tx->mm)
+         nouveau_mm_free(tx->mm);
       nouveau_bo_ref(NULL, &tx->tmp.bo);
    }
    pipe_resource_reference(&ptx->resource, NULL);

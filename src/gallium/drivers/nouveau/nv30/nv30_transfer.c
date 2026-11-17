@@ -758,6 +758,8 @@ nv30_transfer_rect(struct nv30_context *nv30, enum nv30_transfer_filter filter,
  * overlap, texsubimage). An engine's notifier is written once its work is
  * done. The screen's notifier serves all contexts (ntfy_lock).
  */
+#define NV30_COPY_ROUND_BYTES (4u << 20)
+
 struct nv30_copy_item {
    struct nouveau_bo *bo;
    struct nouveau_mm_allocation *mm;
@@ -836,17 +838,19 @@ nv30_copy_poll(struct nv30_context *nv30)
       return;
    util_dynarray_append_dynarray(&screen->copy_inflight, &screen->copy_queued);
    util_dynarray_clear(&screen->copy_queued);
+   screen->copy_bytes = 0;
    screen->copy_notify = (1 << NV30_SUBC_M2MF) | (1 << NV30_SUBC_SIFM);
    if (!nv30_copy_notify(nv30, NV30_SUBC_M2MF))
       screen->copy_notify = 0;
 }
 
 /* staging memory the copy engines may still read: freed once a NOTIFY
- * after its commands completed
+ * after its commands completed. A round costs a submission: rounds start at
+ * the context's flushes, here only for much staging.
  */
 void
 nv30_copy_release(struct nouveau_context *nv, struct nouveau_bo *bo,
-                  struct nouveau_mm_allocation *mm)
+                  struct nouveau_mm_allocation *mm, uint32_t size)
 {
    struct nv30_context *nv30 = nv30_context(&nv->pipe);
    struct nv30_screen *screen = nv30->screen;
@@ -854,7 +858,9 @@ nv30_copy_release(struct nouveau_context *nv, struct nouveau_bo *bo,
 
    util_dynarray_append(&nv30->copy_pending, it);
    simple_mtx_lock(&screen->ntfy_lock);
-   nv30_copy_poll(nv30);
+   screen->copy_bytes += size;
+   if (screen->copy_bytes >= NV30_COPY_ROUND_BYTES)
+      nv30_copy_poll(nv30);
    simple_mtx_unlock(&screen->ntfy_lock);
 }
 

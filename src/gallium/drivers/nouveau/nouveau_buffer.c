@@ -302,7 +302,7 @@ nouveau_buffer_transfer_del(struct nouveau_context *nv,
    if (tx->map) {
       if (likely(tx->bo)) {
          if (nv->copy_release) {
-            nv->copy_release(nv, tx->bo, tx->mm);
+            nv->copy_release(nv, tx->bo, tx->mm, tx->base.box.width);
             tx->mm = NULL;
          } else {
             nouveau_fence_work(nv->fence, nouveau_fence_unref_bo, tx->bo);

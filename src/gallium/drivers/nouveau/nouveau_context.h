@@ -32,7 +32,7 @@ struct nouveau_context {
    void (*wait_copy_engines)(struct nouveau_context *);
    /* release staging memory the copy engines may still read (NULL: fence work) */
    void (*copy_release)(struct nouveau_context *, struct nouveau_bo *,
-                        struct nouveau_mm_allocation *);
+                        struct nouveau_mm_allocation *, uint32_t size);
    void (*push_data)(struct nouveau_context *,
                      struct nouveau_bo *dst, unsigned, unsigned,
                      unsigned, const void *);
