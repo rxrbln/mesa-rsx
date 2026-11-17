@@ -445,6 +445,9 @@ nv30_transfer_rect_sifm(XFER_ARGS)
    };
    struct nv04_fifo *fifo = push->channel->data;
    unsigned si_fmt, si_arg;
+   const uint32_t dsdx = ((src->x1 - src->x0) << 20) / (dst->x1 - dst->x0);
+   const uint32_t dtdy = ((src->y1 - src->y0) << 20) / (dst->y1 - dst->y0);
+   uint32_t x_in = 0, y_in = 0;
    unsigned ss_fmt;
 
    switch (dst->cpp) {
@@ -467,8 +470,14 @@ nv30_transfer_rect_sifm(XFER_ARGS)
       si_arg  = NV03_SIFM_FORMAT_ORIGIN_CENTER;
       si_arg |= NV03_SIFM_FORMAT_FILTER_POINT_SAMPLE;
    } else {
+      /* the corner origin filters between the source texels left and
+       * above of the point: half a step in, a 2:1 resolve averages the two
+       * samples of its own pixel, not those of the neighbour (MSAA edges)
+       */
       si_arg  = NV03_SIFM_FORMAT_ORIGIN_CORNER;
       si_arg |= NV03_SIFM_FORMAT_FILTER_BILINEAR;
+      x_in = dsdx >> 17;
+      y_in = dtdy >> 17;
    }
 
    if (!PUSH_SPACE_EX(push, 64, 6, 0) ||
@@ -506,13 +515,13 @@ nv30_transfer_rect_sifm(XFER_ARGS)
    PUSH_DATA (push, ((dst->y1 - dst->y0) << 16) | (dst->x1 - dst->x0));
    PUSH_DATA (push, (           dst->y0  << 16) |            dst->x0);
    PUSH_DATA (push, ((dst->y1 - dst->y0) << 16) | (dst->x1 - dst->x0));
-   PUSH_DATA (push, ((src->x1 - src->x0) << 20) / (dst->x1 - dst->x0));
-   PUSH_DATA (push, ((src->y1 - src->y0) << 20) / (dst->y1 - dst->y0));
+   PUSH_DATA (push, dsdx);
+   PUSH_DATA (push, dtdy);
    BEGIN_NV04(push, NV03_SIFM(SIZE), 4);
    PUSH_DATA (push, align(src->h, 2) << 16 | align(src->w, 2));
    PUSH_DATA (push, src->pitch | si_arg);
    PUSH_RELOC(push, src->bo, src->offset, NOUVEAU_BO_LOW, 0, 0);
-   PUSH_DATA (push, (src->y0 << 20) | src->x0 << 4);
+   PUSH_DATA (push, (((src->y0 << 4) + y_in) << 16) | ((src->x0 << 4) + x_in));
    nv30->copy_engines |= 1 << NV30_SUBC_SIFM;
 }
 

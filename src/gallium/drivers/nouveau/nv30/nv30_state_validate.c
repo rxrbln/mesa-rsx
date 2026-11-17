@@ -419,7 +419,11 @@ nv30_validate_multisample(struct nv30_context *nv30)
    struct pipe_rasterizer_state *rasterizer = &nv30->rast->pipe;
    struct pipe_blend_state *blend = &nv30->blend->pipe;
    struct nouveau_pushbuf *push = nv30->base.pushbuf;
-   uint32_t ctrl = nv30->sample_mask << 16;
+   /* the hardware mask covers a 2x2 pixel quad, 4 samples per pixel: the
+    * gallium mask for every pixel (G70: glSampleCoverage wrote one pixel of
+    * four, gl_rsx msaa_probe)
+    */
+   uint32_t ctrl = ((nv30->sample_mask & 0xf) * 0x1111) << 16;
 
    if (blend->alpha_to_one)
       ctrl |= 0x00000100;
