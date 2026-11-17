@@ -89,6 +89,7 @@ struct nv30_transfer {
    struct nv30_rect tmp;
    struct nouveau_mm_allocation *mm;	/* of tmp.bo, NULL for a whole bo */
    struct pipe_resource *resolved;	/* read copy of a multisampled resource */
+   int rx, ry;				/* of the box in resolved */
    unsigned nblocksx;
    unsigned nblocksy;
 };
@@ -242,6 +243,58 @@ nv30_resource_resolve(struct nv30_context *nv30,
    nv30_tile_fence(nv30, info->dst.resource);
 }
 
+/* a single sampled copy of @box of the multisampled @pt, resolved; at least
+ * 2x2 for SIFM, @box starts at @ox, @oy in it
+ */
+static struct pipe_resource *
+nv30_resolve_copy(struct nv30_context *nv30, struct pipe_resource *pt,
+                  const struct pipe_box *box, bool resolve, int *ox, int *oy)
+{
+   const bool one = util_format_is_depth_or_stencil(pt->format) ||
+                    util_format_is_pure_integer(pt->format);
+   struct pipe_screen *pscreen = nv30->base.pipe.screen;
+   struct pipe_resource tmpl = *pt, *res;
+   struct pipe_blit_info bi;
+   struct pipe_box rbox = *box;
+
+   if (rbox.width < 2) {
+      rbox.width = 2;
+      rbox.x = MIN2(rbox.x, (int)pt->width0 - 2);
+   }
+   if (rbox.height < 2) {
+      rbox.height = 2;
+      rbox.y = MIN2(rbox.y, (int)pt->height0 - 2);
+   }
+   *ox = box->x - rbox.x;
+   *oy = box->y - rbox.y;
+
+   tmpl.target = PIPE_TEXTURE_2D;
+   tmpl.width0 = rbox.width;
+   tmpl.height0 = rbox.height;
+   tmpl.depth0 = 1;
+   tmpl.array_size = 1;
+   tmpl.last_level = 0;
+   tmpl.nr_samples = tmpl.nr_storage_samples = 0;
+   tmpl.bind &= PIPE_BIND_RENDER_TARGET | PIPE_BIND_DEPTH_STENCIL | PIPE_BIND_SAMPLER_VIEW;
+   res = pscreen->resource_create(pscreen, &tmpl);
+   if (!res || !resolve)
+      return res;
+
+   memset(&bi, 0, sizeof(bi));
+   bi.src.resource = pt;
+   bi.src.format = pt->format;
+   bi.src.box = rbox;
+   bi.dst.resource = res;
+   bi.dst.format = pt->format;
+   u_box_2d(0, 0, rbox.width, rbox.height, &bi.dst.box);
+   bi.mask = util_format_get_mask(pt->format);
+   nv30_resource_resolve(nv30, &bi, one ? NEAREST : BILINEAR);
+   /* a following copy may run on the other copy engine */
+   if (nv30->base.wait_copy_engines)
+      nv30->base.wait_copy_engines(&nv30->base);
+   return res;
+}
+
 /* no stencil export on NV30/NV40: the stencil part of a blit on the CPU,
  * nearest, flips (a negative source extent) and the scissor included
  */
@@ -311,30 +364,59 @@ nv30_blit(struct pipe_context *pipe,
 {
    struct nv30_context *nv30 = nv30_context(pipe);
    struct pipe_blit_info info = *blit_info;
+   struct pipe_resource *tmp = NULL;
 
    nv30_zcull_touch(nv30, info.dst.resource);
    if (info.src.resource->nr_samples > 1 &&
        info.dst.resource->nr_samples <= 1) {
-      const struct util_format_description *desc =
-         util_format_description(info.src.resource->format);
-      const bool zs = util_format_is_depth_or_stencil(info.src.resource->format);
-      const unsigned zs_mask = (util_format_has_depth(desc) ? PIPE_MASK_Z : 0) |
-                               (util_format_has_stencil(desc) ? PIPE_MASK_S : 0);
+      const enum pipe_format format = info.src.resource->format;
+      const bool one = util_format_is_depth_or_stencil(format) ||
+                       util_format_is_pure_integer(format);
+      struct pipe_box box = info.src.box;
+      int ox, oy;
 
-      /* colors averaged; depth, stencil and integers take one sample of the
-       * pixel, all components of the format at once
+      if (info.render_condition_enable && !nv30_render_condition_passes(nv30))
+         return;
+      info.render_condition_enable = false;
+
+      /* SIFM resolves 1:1 without conversion into a destination of 2x2 or
+       * more from 64 byte aligned offsets
        */
-      if (!zs || (info.mask & PIPE_MASK_ZS) == zs_mask) {
-         if (!info.render_condition_enable || nv30_render_condition_passes(nv30))
-            nv30_resource_resolve(nv30, blit_info,
-                                  zs || util_format_is_pure_integer(info.src.resource->format) ?
-                                  NEAREST : BILINEAR);
+      if (info.src.format == format && info.dst.format == format &&
+          info.dst.resource->format == format &&
+          info.mask == util_format_get_mask(format) &&
+          info.src.box.width == info.dst.box.width &&
+          info.src.box.height == info.dst.box.height &&
+          info.src.box.width > 0 && info.src.box.height > 0 &&
+          !info.dst.level && !info.dst.box.x && !info.dst.box.y && !info.dst.box.z &&
+          (info.dst.resource->target == PIPE_TEXTURE_2D ||
+           info.dst.resource->target == PIPE_TEXTURE_RECT) &&
+          info.dst.resource->width0 >= 2 && info.dst.resource->height0 >= 2) {
+         nv30_resource_resolve(nv30, &info, one ? NEAREST : BILINEAR);
          return;
       }
+
+      /* otherwise resolve to a temporary, the blit continues from there */
+      if (box.width < 0) {
+         box.x += box.width;
+         box.width = -box.width;
+      }
+      if (box.height < 0) {
+         box.y += box.height;
+         box.height = -box.height;
+      }
+      tmp = nv30_resolve_copy(nv30, info.src.resource, &box, true, &ox, &oy);
+      if (!tmp)
+         return;
+      info.src.resource = tmp;
+      info.src.level = 0;
+      info.src.box.x = ox + (info.src.box.width < 0 ? box.width : 0);
+      info.src.box.y = oy + (info.src.box.height < 0 ? box.height : 0);
+      info.src.box.z = 0;
    }
 
    if (util_try_blit_via_copy_region(pipe, &info, nv30->render_cond_query != NULL)) {
-      return; /* done */
+      goto out; /* done */
    }
 
    if (info.mask & PIPE_MASK_S) {
@@ -342,14 +424,14 @@ nv30_blit(struct pipe_context *pipe,
          nv30_blit_stencil(pipe, &info);
       info.mask &= ~PIPE_MASK_S;
       if (!info.mask)
-         return;
+         goto out;
    }
 
    if (!util_blitter_is_blit_supported(nv30->blitter, &info)) {
       debug_printf("nv30: blit unsupported %s -> %s\n",
                    util_format_short_name(info.src.resource->format),
                    util_format_short_name(info.dst.resource->format));
-      return;
+      goto out;
    }
 
    /* XXX turn off occlusion queries */
@@ -359,6 +441,8 @@ nv30_blit(struct pipe_context *pipe,
    if (info.render_condition_enable)
       util_blitter_save_render_condition(nv30->blitter, NULL, false, 0);
    util_blitter_blit(nv30->blitter, &info, NULL);
+out:
+   pipe_resource_reference(&tmp, NULL);
 }
 
 /* the state the util_blitter operations restore */
@@ -431,42 +515,19 @@ nv30_miptree_transfer_map(struct pipe_context *pipe, struct pipe_resource *pt,
    define_rect(pt, level, box->z, box->x, box->y,
                box->width, box->height, &tx->img);
 
-   /* the samples are a 2x surface: reads come from a resolved copy */
+   /* the samples are a 2x surface: maps go through a resolved copy */
    if (pt->nr_samples > 1) {
-      const bool one = util_format_is_depth_or_stencil(pt->format) ||
-                       util_format_is_pure_integer(pt->format);
-      struct pipe_resource tmpl = *pt;
-      struct pipe_blit_info bi;
+      int ox, oy;
 
-      tmpl.target = PIPE_TEXTURE_2D;
-      tmpl.width0 = box->width;
-      tmpl.height0 = box->height;
-      tmpl.depth0 = 1;
-      tmpl.array_size = 1;
-      tmpl.last_level = 0;
-      tmpl.nr_samples = tmpl.nr_storage_samples = 0;
-      tmpl.bind &= PIPE_BIND_RENDER_TARGET | PIPE_BIND_DEPTH_STENCIL | PIPE_BIND_SAMPLER_VIEW;
-      tx->resolved = pipe->screen->resource_create(pipe->screen, &tmpl);
+      tx->resolved = nv30_resolve_copy(nv30, pt, box, usage & PIPE_MAP_READ, &ox, &oy);
       if (!tx->resolved) {
          pipe_resource_reference(&tx->base.resource, NULL);
          FREE(tx);
          return NULL;
       }
-      if (usage & PIPE_MAP_READ) {
-         memset(&bi, 0, sizeof(bi));
-         bi.src.resource = pt;
-         bi.src.format = pt->format;
-         bi.src.box = *box;
-         bi.dst.resource = tx->resolved;
-         bi.dst.format = pt->format;
-         u_box_2d(0, 0, box->width, box->height, &bi.dst.box);
-         bi.mask = util_format_get_mask(pt->format);
-         nv30_resource_resolve(nv30, &bi, one ? NEAREST : BILINEAR);
-         /* the readback copy below may run on the other copy engine */
-         if (nv30->base.wait_copy_engines)
-            nv30->base.wait_copy_engines(&nv30->base);
-      }
-      define_rect(tx->resolved, 0, 0, 0, 0, box->width, box->height, &tx->img);
+      tx->rx = ox;
+      tx->ry = oy;
+      define_rect(tx->resolved, 0, 0, ox, oy, box->width, box->height, &tx->img);
    }
 
    /* staging from the GART sub-allocator: a kernel buffer per transfer cost
@@ -578,7 +639,7 @@ nv30_miptree_transfer_unmap(struct pipe_context *pipe,
 
          if (nv30->base.wait_copy_engines)
             nv30->base.wait_copy_engines(&nv30->base);
-         define_rect(tx->resolved, 0, 0, 0, 0,
+         define_rect(tx->resolved, 0, 0, tx->rx, tx->ry,
                      tx->base.box.width, tx->base.box.height, &src);
          define_rect(&mt->base.base, tx->base.level, tx->base.box.z, tx->base.box.x,
                      tx->base.box.y, tx->base.box.width, tx->base.box.height, &dst);
