@@ -44,6 +44,8 @@ struct nv30_miptree {
    int tile;		/* RSX tile region, -1 none */
    bool zcull_stale;	/* written other than by rendering */
    unsigned serial;	/* counts writes, for copies of the contents */
+   const void *used_ctx;	/* context and submission of the last 3D use */
+   unsigned used_kick;
 };
 
 /* a small swizzled surface @off bytes after a 64 byte boundary drawn as part

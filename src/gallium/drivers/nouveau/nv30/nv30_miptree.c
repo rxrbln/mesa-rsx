@@ -122,6 +122,7 @@ define_rect(struct pipe_resource *pt, unsigned level, unsigned z,
       rect->pitch = lvl->pitch;
    }
 
+   rect->mt     = mt;
    rect->bo     = mt->base.bo;
    rect->domain = NOUVEAU_BO_VRAM;
    rect->offset = layer_offset(pt, level, z);
@@ -835,8 +836,22 @@ nv30_framebuffer_written(struct nv30_context *nv30)
    struct pipe_framebuffer_state *fb = &nv30->framebuffer;
    unsigned i;
 
-   nv30->rendered = true;
-   for (i = 0; i < fb->nr_cbufs; i++)
+   for (i = 0; i < fb->nr_cbufs; i++) {
       nv30_miptree_written(fb->cbufs[i].texture);
+      nv30_resource_used_3d(nv30, fb->cbufs[i].texture);
+   }
    nv30_miptree_written(fb->zsbuf.texture);
+   nv30_resource_used_3d(nv30, fb->zsbuf.texture);
+   for (i = 0; i < nv30->fragprog.num_textures; i++)
+      if (nv30->fragprog.textures[i])
+         nv30_resource_used_3d(nv30, nv30->fragprog.textures[i]->texture);
+   for (i = 0; i < nv30->vertprog.num_textures; i++) {
+      struct nv30_sampler_view *sv = (void *)nv30->vertprog.textures[i];
+
+      if (sv) {
+         nv30_resource_used_3d(nv30, sv->pipe.texture);
+         if (sv->vtx_view)
+            nv30_resource_used_3d(nv30, sv->vtx_view->texture);
+      }
+   }
 }

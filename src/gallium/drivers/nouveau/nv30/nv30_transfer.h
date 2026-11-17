@@ -1,7 +1,10 @@
 #ifndef __NV30_TRANSFER_H__
 #define __NV30_TRANSFER_H__
 
+struct nv30_miptree;
+
 struct nv30_rect {
+   struct nv30_miptree *mt;	/* NULL for staging memory */
    struct nouveau_bo *bo;
    unsigned offset;
    unsigned domain;

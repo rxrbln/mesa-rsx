@@ -49,7 +49,6 @@ struct nv30_context {
    uint32_t copy_engines;	/* subchannels of M2MF/SIFM work since the last wait */
    struct util_dynarray copy_pending;	/* released staging, commands not submitted */
    bool copy_locked;	/* kicking with the screen's ntfy_lock held */
-   bool rendered;	/* 3D writes since the last submission */
    unsigned kicks;	/* submissions of this context */
    struct blitter_context *blitter;
    struct primconvert_context *primconvert;	/* modes the hardware is not given */
@@ -145,6 +144,25 @@ struct nv30_context {
    unsigned render_cond_mode;
    bool render_cond_cond;
 };
+
+/* 3D use of a texture or render target in the pending submission: copy
+ * engine transfers touching it submit first on desktop NV40
+ */
+static inline void
+nv30_miptree_used_3d(struct nv30_context *nv30, struct nv30_miptree *mt)
+{
+   if (mt) {
+      mt->used_ctx = nv30;
+      mt->used_kick = nv30->kicks;
+   }
+}
+
+static inline void
+nv30_resource_used_3d(struct nv30_context *nv30, struct pipe_resource *pt)
+{
+   if (pt && pt->target != PIPE_BUFFER)
+      nv30_miptree_used_3d(nv30, (struct nv30_miptree *)pt);
+}
 
 static inline struct nv30_context *
 nv30_context(struct pipe_context *pipe)
