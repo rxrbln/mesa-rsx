@@ -26,6 +26,9 @@
 #include "nouveau_fence.h"
 #include "util/os_time.h"
 
+/* longest wait polled before the kernel's */
+#define NOUVEAU_FENCE_POLL_NS 5000000ll
+
 #if DETECT_OS_POSIX
 #include <sched.h>
 #endif
@@ -283,6 +286,18 @@ _nouveau_fence_wait(struct nouveau_fence *fence, struct util_debug_callback *deb
 
    if (!nouveau_fence_kick(fence))
       return false;
+
+   /* the kernel's legacy wait spins with sleeps growing to 1 ms */
+   if (fence->state < NOUVEAU_FENCE_STATE_SIGNALLED && fence_list->poll) {
+      const int64_t end = os_time_get_nano() + NOUVEAU_FENCE_POLL_NS;
+
+      do {
+         _nouveau_fence_update(screen, false);
+         if (fence->state == NOUVEAU_FENCE_STATE_SIGNALLED)
+            break;
+         os_time_sleep(50);
+      } while (os_time_get_nano() < end);
+   }
 
    if (fence->state < NOUVEAU_FENCE_STATE_SIGNALLED) {
       NOUVEAU_DRV_STAT(screen, any_non_kernel_fence_sync_count, 1);

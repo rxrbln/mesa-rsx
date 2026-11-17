@@ -44,6 +44,7 @@ struct nouveau_fence_list {
    struct util_dynarray free_bos;	/* struct nouveau_bo * */
    void (*emit)(struct pipe_context *, uint32_t *sequence, struct nouveau_bo *wait);
    uint32_t (*update)(struct pipe_screen *);
+   bool poll;	/* update() reads memory: short waits polled before the kernel's */
 };
 
 static inline void
