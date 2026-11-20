@@ -714,6 +714,7 @@ nv30_miptree_layout(struct pipe_screen *pscreen, struct nv30_miptree *mt, bool l
     */
    /* a slice of a swizzled 3D texture is no 2D surface: 3D render targets linear */
    if (linear ||
+       (pt->bind & PIPE_BIND_LINEAR) ||
        (pt->target == PIPE_TEXTURE_RECT) ||
        (pt->bind & PIPE_BIND_SCANOUT) ||
        (nv30_screen(pscreen)->eng3d->oclass >= NV40_3D_CLASS &&
@@ -909,6 +910,8 @@ nv30_miptree_from_handle(struct pipe_screen *pscreen,
    mt->uniform_pitch = stride;
    mt->level[0].pitch = mt->uniform_pitch;
    mt->level[0].offset = 0;
+   /* where the imported buffer lives */
+   mt->base.domain = (mt->base.bo->flags & NOUVEAU_BO_GART) ? NOUVEAU_BO_GART : NOUVEAU_BO_VRAM;
 
    /* no need to adjust bo reference count */
    return &mt->base.base;

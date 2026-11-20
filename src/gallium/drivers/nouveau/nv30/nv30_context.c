@@ -28,6 +28,7 @@
 #include "util/u_upload_mgr.h"
 
 #include "nv_object.xml.h"
+#include "nv30/nv30_video_spe.h"
 #include "nv30/nv30-40_3d.xml.h"
 
 #include "nouveau_fence.h"
@@ -312,7 +313,10 @@ nv30_context_create(struct pipe_screen *pscreen, void *priv, unsigned ctxflags)
                                                        sizeof(zero), zero);
    }
 
-   nouveau_context_init_vdec(&nv30->base);
+   if (screen->base.drm->rsx)
+      nv30_spe_context_init_video(pipe);
+   else
+      nouveau_context_init_vdec(&nv30->base);
    if (!nouveau_fence_new(&nv30->base, &nv30->base.fence)) {
       nv30_context_destroy(pipe);
       return NULL;

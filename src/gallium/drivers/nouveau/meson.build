@@ -54,6 +54,8 @@ files_libnouveau = files(
   'nv30/nv30_vbo.c',
   'nv30/nv30_tile.c',
   'nv30/nv30_zcull.c',
+  'nv30/nv30_video_spe.c',
+  'nv30/nv30_video_spe.h',
   'nv30/nv30_vertprog.c',
   'nv30/nv30_vertprog.h',
   'nv30/nv30_winsys.h',

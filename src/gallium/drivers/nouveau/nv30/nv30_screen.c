@@ -36,6 +36,7 @@
 #include "nv30/nv01_2d.xml.h"
 
 #include "nouveau_fence.h"
+#include "nv30/nv30_video_spe.h"
 #include "nv30/nv30_screen.h"
 #include "nv30/nv30_transfer.h"
 #include "nv30/nv30_context.h"
@@ -754,7 +755,6 @@ nv30_screen_create(struct nouveau_device *dev)
    pscreen->nir_options[MESA_SHADER_FRAGMENT] = oclass < NV40_3D_CLASS ? &nv30_fs_compiler_options : &nv40_fs_compiler_options;
 
    nv30_resource_screen_init(pscreen);
-   nouveau_screen_init_vdec(&screen->base);
 
    screen->base.fence.emit = nv30_screen_fence_emit;
    screen->base.fence.update = nv30_screen_fence_update;
@@ -763,6 +763,11 @@ nv30_screen_create(struct nouveau_device *dev)
    if (ret)
       FAIL_SCREEN_INIT("nv30_screen_init failed: %d\n", ret);
    screen->base.fence.poll = !screen->base.drm->rsx;
+   /* PS3: video decoding on the Cell SPEs */
+   if (screen->base.drm->rsx)
+      nv30_spe_screen_init_video(pscreen);
+   else
+      nouveau_screen_init_vdec(&screen->base);
 
    screen->base.vidmem_bindings |= PIPE_BIND_VERTEX_BUFFER;
    screen->base.sysmem_bindings |= PIPE_BIND_VERTEX_BUFFER;
