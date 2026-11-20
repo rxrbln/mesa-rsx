@@ -23,6 +23,7 @@
  *
  */
 
+#include "drm-uapi/drm_fourcc.h"
 #include "util/format/u_format.h"
 #include "util/u_inlines.h"
 
@@ -80,6 +81,33 @@ nv30_resource_from_handle(struct pipe_screen *pscreen,
       return nv30_miptree_from_handle(pscreen, tmpl, handle);
 }
 
+/* shared resources are linear: DMA-BUF importers learn so, and the
+ * frontend marks formats sampled through shader lowering (planar YUV of
+ * VA-API surfaces) external only */
+static void
+nv30_query_dmabuf_modifiers(struct pipe_screen *pscreen, enum pipe_format format, int max,
+                            uint64_t *modifiers, unsigned int *external_only, int *count)
+{
+   *count = 1;
+   if (max < 1)
+      return;
+   if (modifiers)
+      modifiers[0] = DRM_FORMAT_MOD_LINEAR;
+   if (external_only)
+      external_only[0] = 0;
+}
+
+static bool
+nv30_is_dmabuf_modifier_supported(struct pipe_screen *pscreen, uint64_t modifier,
+                                  enum pipe_format format, bool *external_only)
+{
+   if (modifier != DRM_FORMAT_MOD_LINEAR)
+      return false;
+   if (external_only)
+      *external_only = false;
+   return true;
+}
+
 void
 nv30_resource_screen_init(struct pipe_screen *pscreen)
 {
@@ -87,6 +115,8 @@ nv30_resource_screen_init(struct pipe_screen *pscreen)
    pscreen->resource_from_handle = nv30_resource_from_handle;
    pscreen->resource_get_handle = nv30_miptree_get_handle;
    pscreen->resource_destroy = nv30_resource_destroy;
+   pscreen->query_dmabuf_modifiers = nv30_query_dmabuf_modifiers;
+   pscreen->is_dmabuf_modifier_supported = nv30_is_dmabuf_modifier_supported;
 }
 
 void
