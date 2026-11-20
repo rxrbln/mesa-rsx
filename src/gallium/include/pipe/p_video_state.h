@@ -2222,6 +2222,17 @@ struct pipe_vpp_desc
    struct pipe_video_filter_strength color_balance_hue;
    struct pipe_video_filter_strength color_balance_saturation;
    struct pipe_video_filter_strength sharpening;
+
+   /* deinterlacing by the processor (PIPE_VIDEO_CAP_VPP_DEINTERLACE): a
+    * frame from one field of the source, the neighbouring frames for the
+    * temporal filter (NULL: none) */
+   struct {
+      bool valid;
+      bool spatial_only;
+      bool bottom_field;            /* the field kept */
+      bool bottom_field_first;
+      struct pipe_video_buffer *prev, *next;
+   } deint;
 };
 
 /* To be used with PIPE_VIDEO_CAP_ENC_HEVC_PREDICTION_DIRECTION */

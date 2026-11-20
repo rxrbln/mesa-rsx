@@ -260,6 +260,8 @@ enum pipe_video_cap
     * picture can be read directly.
     */
    PIPE_VIDEO_CAP_ENC_READABLE_RECONSTRUCTED_PICTURE = 69,
+   /* the processor deinterlaces itself (pipe_vpp_desc::deint) */
+   PIPE_VIDEO_CAP_VPP_DEINTERLACE = 70,
 };
 
 enum pipe_video_h264_enc_dbk_filter_mode_flags

@@ -549,6 +549,27 @@ vlVaHandleVAProcPipelineParameterBufferType(vlVaDriver *drv, vlVaContext *contex
       switch (filter->type) {
       case VAProcFilterDeinterlacing: {
          VAProcFilterParameterBufferDeinterlacing *deint = buf->data;
+         /* processors deinterlacing themselves get the field and the
+          * neighbouring frames */
+         if (deint->algorithm != VAProcDeinterlacingWeave &&
+             drv->pipe->screen->get_video_param(drv->pipe->screen, PIPE_VIDEO_PROFILE_UNKNOWN,
+                                                PIPE_VIDEO_ENTRYPOINT_PROCESSING,
+                                                PIPE_VIDEO_CAP_VPP_DEINTERLACE)) {
+            vlVaSurface *ref;
+
+            vpp.deint.valid = true;
+            vpp.deint.spatial_only = deint->algorithm == VAProcDeinterlacingBob;
+            vpp.deint.bottom_field = !!(deint->flags & VA_DEINTERLACING_BOTTOM_FIELD);
+            vpp.deint.bottom_field_first = !!(deint->flags & VA_DEINTERLACING_BOTTOM_FIELD_FIRST);
+            if (param->num_forward_references >= 1 &&
+                (ref = handle_table_get(drv->htab, param->forward_references[0])))
+               vpp.deint.prev = ref->buffer;
+            if (param->num_backward_references >= 1 &&
+                (ref = handle_table_get(drv->htab, param->backward_references[0])))
+               vpp.deint.next = ref->buffer;
+            break;
+         }
+
          switch (deint->algorithm) {
          case VAProcDeinterlacingBob:
          case VAProcDeinterlacingWeave:

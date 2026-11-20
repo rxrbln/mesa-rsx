@@ -38,6 +38,7 @@
 #include <libavutil/buffer.h>
 #include <libavutil/dict.h>
 #include <libavutil/frame.h>
+#include <libavfilter/version_major.h>
 #define HAVE_AVCODEC 1
 #else
 #define HAVE_AVCODEC 0
@@ -47,6 +48,21 @@
 static const enum pipe_format spe_plane_formats[VL_NUM_COMPONENTS] = {
    PIPE_FORMAT_R8_UNORM, PIPE_FORMAT_R8_UNORM, PIPE_FORMAT_R8_UNORM
 };
+
+/* the decoder last decoding into surfaces: H.264 pictures complete on the
+ * SPEs after end_frame, a processor reading them waits; NULL when gone */
+struct spe_sync {
+   int refs;
+   void *avctx;
+};
+
+static void
+spe_sync_unref(struct spe_sync **p)
+{
+   if (*p && !--(*p)->refs)
+      FREE(*p);
+   *p = NULL;
+}
 
 /* a decode surface: the picture in XDR, where the SPEs decode it and read
  * it as a reference, and the RSX's copy in its local memory (the VA-API
@@ -63,6 +79,7 @@ struct spe_surface {
    int vram_pitch[3];
    unsigned width;
    int refs;
+   struct spe_sync *sync;
 };
 
 static struct spe_surface *
@@ -78,6 +95,7 @@ spe_surface_unref(struct spe_surface *s)
       return;
    s->vl->associated_data = NULL;
    s->vl_destroy(s->vl);
+   spe_sync_unref(&s->sync);
    free(s->xdr);
    FREE(s);
 }
@@ -179,10 +197,20 @@ static struct {
    void *(*copy_start)(AVCodecContext *, uint8_t *const *, const int *, uint8_t *const *,
                        const int *, int, int);
    int (*copy_finish)(AVCodecContext *, void *, unsigned *);
+   int (*m2_copy)(AVCodecContext *, uint8_t *const *, const int *, uint8_t *const *,
+                  const int *, int, int);
+   /* libavfilter: bwdif on the SPEs */
+   bool bw_tried, bw_ok;
+   void *(*bw_alloc)(int);
+   void (*bw_free)(void *);
+   int (*bw_yuv420)(void *, uint8_t *const *, const int *, const uint8_t *const *,
+                    const uint8_t *const *, const uint8_t *const *, const int *,
+                    int, int, int, int, int);
    AVFrame *(*frame_alloc)(void);
    void (*frame_free)(AVFrame **);
    void (*frame_unref)(AVFrame *);
    AVBufferRef *(*buffer_create)(uint8_t *, size_t, void (*)(void *, uint8_t *), void *, int);
+   AVBufferRef *(*buffer_alloc)(size_t);
    int (*dict_set)(AVDictionary **, const char *, const char *, int);
    void (*dict_free)(AVDictionary **);
 } av;
@@ -217,14 +245,34 @@ spe_load_avcodec(void)
    SYM(lc, wait_data, "avpriv_h264_spe_wait_data");
    SYM(lc, copy_start, "avpriv_h264_spe_copy_start");
    SYM(lc, copy_finish, "avpriv_h264_spe_copy_finish");
+   SYM(lc, m2_copy, "avpriv_mpeg2_spe_copy_frame");
    SYM(lu, frame_alloc, "av_frame_alloc");
    SYM(lu, frame_free, "av_frame_free");
    SYM(lu, frame_unref, "av_frame_unref");
    SYM(lu, buffer_create, "av_buffer_create");
+   SYM(lu, buffer_alloc, "av_buffer_alloc");
    SYM(lu, dict_set, "av_dict_set");
    SYM(lu, dict_free, "av_dict_free");
-#undef SYM
    av.ok = true;
+   return true;
+}
+
+static bool
+spe_load_avfilter(void)
+{
+   void *lf;
+
+   if (av.bw_tried)
+      return av.bw_ok;
+   av.bw_tried = true;
+   if (!spe_load_avcodec() ||
+       !(lf = dlopen("libavfilter.so." STR(LIBAVFILTER_VERSION_MAJOR), RTLD_NOW | RTLD_LOCAL)))
+      return false;
+   SYM(lf, bw_alloc, "avpriv_bwdif_spe_alloc");
+   SYM(lf, bw_free, "avpriv_bwdif_spe_free");
+   SYM(lf, bw_yuv420, "avpriv_bwdif_spe_yuv420");
+#undef SYM
+   av.bw_ok = true;
    return true;
 }
 
@@ -408,6 +456,115 @@ build_pps(uint8_t *dst, const struct pipe_h264_picture_desc *desc, unsigned pps_
    return put_nal(dst, 8, &w);
 }
 
+/* MPEG-2: the headers VA-API passes as fields rebuilt in front of the
+ * slices (temporal_reference, progressive_frame and the display fields are
+ * not passed and do not change the decoding) */
+static const uint8_t mpeg2_default_intra[64] = {
+    8, 16, 19, 22, 26, 27, 29, 34, 16, 16, 22, 24, 27, 29, 34, 37,
+   19, 22, 26, 27, 29, 34, 34, 38, 22, 22, 26, 27, 29, 34, 37, 40,
+   22, 26, 27, 29, 32, 35, 40, 48, 26, 27, 29, 32, 35, 40, 48, 58,
+   26, 27, 29, 34, 38, 46, 56, 69, 27, 29, 35, 38, 46, 56, 69, 83,
+};
+
+static void
+put_start_code(struct bitw *w, uint8_t code)
+{
+   while (w->bits & 7)
+      put_bits(w, 1, 0);
+   put_bits(w, 24, 1);
+   put_bits(w, 8, code);
+}
+
+static unsigned
+build_mpeg2_sequence(uint8_t *dst, unsigned size, unsigned width, unsigned height)
+{
+   struct bitw w = { dst, size, 0 };
+
+   put_start_code(&w, 0xb3);
+   put_bits(&w, 12, width & 0xfff);
+   put_bits(&w, 12, height & 0xfff);
+   put_bits(&w, 4, 1);               /* aspect, frame rate: display only */
+   put_bits(&w, 4, 4);
+   put_bits(&w, 18, 0x3ffff);
+   put_bits(&w, 1, 1);
+   put_bits(&w, 10, 0x3ff);
+   put_bits(&w, 3, 0);               /* matrices: per picture */
+   put_start_code(&w, 0xb5);
+   put_bits(&w, 4, 1);
+   put_bits(&w, 8, width > 720 || height > 576 ? 0x44 : 0x48);
+   put_bits(&w, 1, 0);               /* frame and field pictures */
+   put_bits(&w, 2, 1);               /* 4:2:0 */
+   put_bits(&w, 2, width >> 12);
+   put_bits(&w, 2, height >> 12);
+   put_bits(&w, 12, 0);
+   put_bits(&w, 1, 1);
+   put_bits(&w, 8, 0);
+   put_bits(&w, 1, 0);
+   put_bits(&w, 7, 0);
+   return w.bits >> 3;
+}
+
+/* Gallium's MPEG-2 matrices are column major (the VA frontend's transposed
+ * inverse scan), the fallback row major; coded in zigzag order */
+static void
+put_matrix(struct bitw *w, const uint8_t *transposed, const uint8_t *fallback, uint8_t flat)
+{
+   unsigned i;
+
+   put_bits(w, 1, 1);
+   for (i = 0; i < 64; i++) {
+      const unsigned r = zigzag8[i];
+
+      put_bits(w, 8, transposed ? transposed[(r & 7) * 8 + (r >> 3)] : fallback ? fallback[r] : flat);
+   }
+}
+
+static unsigned
+build_mpeg2_picture(uint8_t *dst, unsigned size, const struct pipe_mpeg12_picture_desc *d,
+                    unsigned temporal_reference)
+{
+   struct bitw w = { dst, size, 0 };
+   const unsigned type = d->picture_coding_type;
+
+   put_start_code(&w, 0x00);
+   put_bits(&w, 10, temporal_reference & 0x3ff);
+   put_bits(&w, 3, type);
+   put_bits(&w, 16, 0xffff);
+   if (type == 2 || type == 3)
+      put_bits(&w, 4, 7);            /* MPEG-2: the f_codes in the extension */
+   if (type == 3)
+      put_bits(&w, 4, 7);
+   put_bits(&w, 1, 0);
+   put_start_code(&w, 0xb5);
+   put_bits(&w, 4, 8);
+   /* Gallium keeps the f_codes minus 1 */
+   put_bits(&w, 4, d->f_code[0][0] + 1);
+   put_bits(&w, 4, d->f_code[0][1] + 1);
+   put_bits(&w, 4, d->f_code[1][0] + 1);
+   put_bits(&w, 4, d->f_code[1][1] + 1);
+   put_bits(&w, 2, d->intra_dc_precision);
+   put_bits(&w, 2, d->picture_structure);
+   put_bits(&w, 1, d->top_field_first);
+   put_bits(&w, 1, d->frame_pred_frame_dct);
+   put_bits(&w, 1, d->concealment_motion_vectors);
+   put_bits(&w, 1, d->q_scale_type);
+   put_bits(&w, 1, d->intra_vlc_format);
+   put_bits(&w, 1, d->alternate_scan);
+   put_bits(&w, 1, 0);
+   put_bits(&w, 1, d->picture_structure == 3 && d->frame_pred_frame_dct);
+   put_bits(&w, 1, d->picture_structure == 3 && d->frame_pred_frame_dct);
+   put_bits(&w, 1, 0);
+   /* the matrices of the picture (NULL: the defaults) */
+   put_start_code(&w, 0xb5);
+   put_bits(&w, 4, 3);
+   put_matrix(&w, d->intra_matrix, mpeg2_default_intra, 16);
+   put_matrix(&w, d->non_intra_matrix, NULL, 16);
+   put_bits(&w, 2, 0);
+   while (w.bits & 7)
+      put_bits(&w, 1, 0);
+   return w.bits >> 3;
+}
+
 /* Exp-Golomb reader over a NAL payload, skipping emulation prevention */
 struct bitr {
    const uint8_t *p, *end;
@@ -477,7 +634,28 @@ struct nv30_spe_decoder {
    uint8_t sps_nal[4096], pps_nal[4096];
    unsigned sps_len, pps_len;
    struct spe_fence *last;              /* of the picture decoded last */
+   enum pipe_video_format format;
+   struct spe_sync *sync;
+   unsigned seq_width, seq_height;      /* MPEG-2: of the sequence header sent */
+   unsigned temporal_reference;
+   struct spe_surface *field_target;    /* of a first field (picture) decoded */
+   bool field_bottom;
 };
+
+/* a field picture completing the frame of the field decoded before keeps
+ * the frame libavcodec allocated then: what it allocates now (a gray frame
+ * standing in for a missing reference) must not take the target */
+static void
+spe_second_field(struct nv30_spe_decoder *dec, bool field, bool bottom)
+{
+   if (field && dec->field_target == dec->target && dec->field_bottom != bottom) {
+      dec->target_used = true;
+      dec->field_target = NULL;
+   } else {
+      dec->field_target = field ? dec->target : NULL;
+      dec->field_bottom = bottom;
+   }
+}
 
 static bool
 au_append(struct nv30_spe_decoder *dec, const void *data, unsigned size)
@@ -502,8 +680,32 @@ spe_frame_free(void *opaque, uint8_t *data)
    spe_surface_unref(opaque);
 }
 
-/* the picture into the VA target surface; others (frame num gap fill)
- * into libavcodec's own buffers */
+/* a frame outside the surfaces (a gray frame standing in for a missing
+ * reference, H.264 frame num gaps): the surfaces' geometry, the decoders
+ * require one stride */
+static int
+spe_private_buffer(AVFrame *frame)
+{
+   const unsigned w = align(frame->width, 32), h = align(frame->height, 32);
+   const int pitch[3] = { align(w, 64), align(w >> 1, 64), align(w >> 1, 64) };
+   const unsigned rows[3] = { h, h >> 1, h >> 1 };
+   size_t size = 0;
+   unsigned i;
+
+   for (i = 0; i < 3; i++)
+      size += (size_t)pitch[i] * rows[i];
+   frame->buf[0] = av.buffer_alloc(size);
+   if (!frame->buf[0])
+      return AVERROR(ENOMEM);
+   for (i = 0, size = 0; i < 3; i++) {
+      frame->data[i] = frame->buf[0]->data + size;
+      frame->linesize[i] = pitch[i];
+      size += (size_t)pitch[i] * rows[i];
+   }
+   return 0;
+}
+
+/* the picture into the VA target surface, other frames into own buffers */
 static int
 spe_get_buffer2(AVCodecContext *avctx, AVFrame *frame, int flags)
 {
@@ -511,9 +713,11 @@ spe_get_buffer2(AVCodecContext *avctx, AVFrame *frame, int flags)
    struct spe_surface *s = dec->target;
    unsigned i;
 
-   if (!s || dec->target_used || frame->format != AV_PIX_FMT_YUV420P ||
-       (unsigned)frame->width > s->pitch[0] || (unsigned)frame->height > s->rows[0])
+   if (frame->format != AV_PIX_FMT_YUV420P)
       return av.default_get_buffer2(avctx, frame, flags);
+   if (!s || dec->target_used ||
+       (unsigned)frame->width > s->width || (unsigned)frame->height > s->rows[0])
+      return spe_private_buffer(frame);
 
    for (i = 0; i < 3; i++) {
       frame->data[i] = s->map[i];
@@ -527,6 +731,11 @@ spe_get_buffer2(AVCodecContext *avctx, AVFrame *frame, int flags)
    if (!frame->buf[0])
       return AVERROR(ENOMEM);
    s->refs++;
+   if (s->sync != dec->sync) {
+      spe_sync_unref(&s->sync);
+      s->sync = dec->sync;
+      s->sync->refs++;
+   }
    dec->target_used = true;
    return 0;
 }
@@ -536,6 +745,8 @@ spe_decoder_destroy(struct pipe_video_codec *codec)
 {
    struct nv30_spe_decoder *dec = (struct nv30_spe_decoder *)codec;
 
+   dec->sync->avctx = NULL;
+   spe_sync_unref(&dec->sync);
    av.free_context(&dec->avctx);
    av.packet_free(&dec->pkt);
    av.frame_free(&dec->frame);
@@ -586,6 +797,59 @@ first_slice_pps_id(const uint8_t *p, unsigned size)
    return -1;
 }
 
+/* the access unit to the decoder, its frames (in the application's output
+ * order) dropped */
+static void
+spe_decode_au(struct nv30_spe_decoder *dec)
+{
+   int ret;
+
+   memset(dec->au + dec->au_size, 0, AV_INPUT_BUFFER_PADDING_SIZE);
+   dec->pkt->data = dec->au;
+   dec->pkt->size = dec->au_size;
+   ret = av.send_packet(dec->avctx, dec->pkt);
+   dec->pkt->data = NULL;
+   dec->pkt->size = 0;
+   while (av.receive_frame(dec->avctx, dec->frame) >= 0)
+      av.frame_unref(dec->frame);
+   if (ret < 0 && ret != AVERROR(EAGAIN))
+      fprintf(stderr, "ps3rsx: SPE decode failed: %d\n", ret);
+}
+
+/* MPEG-2: the SPEs decode the picture (or field) synchronously, then copy
+ * it for the RSX */
+static int
+spe_end_frame_mpeg2(struct nv30_spe_decoder *dec, struct pipe_picture_desc *picture)
+{
+   const struct pipe_mpeg12_picture_desc *desc = (const struct pipe_mpeg12_picture_desc *)picture;
+   const unsigned w = dec->base.width, h = dec->base.height;
+   uint8_t head[512];
+   unsigned n = 0, slices = dec->au_size;
+   struct spe_surface *t = dec->target;
+
+   if (w != dec->seq_width || h != dec->seq_height) {
+      n = build_mpeg2_sequence(head, sizeof(head), w, h);
+      dec->seq_width = w;
+      dec->seq_height = h;
+   }
+   if (desc->picture_coding_type == 1 || desc->picture_coding_type == 2)
+      dec->temporal_reference++;
+   n += build_mpeg2_picture(head + n, sizeof(head) - n, desc, dec->temporal_reference);
+   if (!au_append(dec, head, n))
+      return -1;
+   memmove(dec->au + n, dec->au, slices);
+   memcpy(dec->au, head, n);
+   spe_second_field(dec, desc->picture_structure != 3, desc->picture_structure == 2);
+   spe_decode_au(dec);
+
+   if (t && av.m2_copy(dec->avctx, t->map, t->pitch, t->vram, t->vram_pitch, t->width, t->rows[0]) < 0)
+      fprintf(stderr, "ps3rsx: SPE copy of a decoded picture failed\n");
+   if (picture->out_fence)
+      *picture->out_fence = NULL;
+   dec->target = NULL;
+   return 0;
+}
+
 static int
 spe_end_frame(struct pipe_video_codec *codec, struct pipe_video_buffer *target,
               struct pipe_picture_desc *picture)
@@ -594,10 +858,12 @@ spe_end_frame(struct pipe_video_codec *codec, struct pipe_video_buffer *target,
    struct pipe_h264_picture_desc *desc = (struct pipe_h264_picture_desc *)picture;
    uint8_t sps[4096], pps[4096];
    unsigned sps_len, pps_len, head = 0;
-   int pps_id, ret;
+   int pps_id;
 
    if (!dec->au_size)
       return 0;
+   if (dec->format == PIPE_VIDEO_FORMAT_MPEG12)
+      return spe_end_frame_mpeg2(dec, picture);
    pps_id = first_slice_pps_id(dec->au, dec->au_size);
    if (pps_id < 0)
       return 0;
@@ -630,18 +896,8 @@ spe_end_frame(struct pipe_video_codec *codec, struct pipe_video_buffer *target,
       }
       dec->au_size = n + head;
    }
-   memset(dec->au + dec->au_size, 0, AV_INPUT_BUFFER_PADDING_SIZE);
-
-   dec->pkt->data = dec->au;
-   dec->pkt->size = dec->au_size;
-   ret = av.send_packet(dec->avctx, dec->pkt);
-   dec->pkt->data = NULL;
-   dec->pkt->size = 0;
-   /* output order is the application's: drop the frames */
-   while (av.receive_frame(dec->avctx, dec->frame) >= 0)
-      av.frame_unref(dec->frame);
-   if (ret < 0 && ret != AVERROR(EAGAIN))
-      fprintf(stderr, "ps3rsx: SPE H.264 decode failed: %d\n", ret);
+   spe_second_field(dec, desc->field_pic_flag, desc->bottom_field_flag);
+   spe_decode_au(dec);
 
    /* the picture before complete for the RSX: an application displaying
     * surfaces without syncing them (implicit sync) only ever shows the
@@ -706,29 +962,147 @@ spe_destroy_fence(struct pipe_video_codec *codec, struct pipe_fence_handle *fenc
    FREE(f);
 }
 
+/* deinterlacing on the SPEs (FFmpeg's bwdif): from the surfaces' planes in
+ * XDR into the target's copy for the RSX; everything else, and frames not
+ * fitting, falls back to the GPU compositor (vl_proc) */
+struct nv30_spe_proc {
+   struct pipe_video_codec base;
+   void *bwdif;
+   struct spe_surface *target;
+};
+
+/* a picture decoded into the surface complete (H.264 on the SPEs) */
+static void
+spe_surface_sync(struct spe_surface *s)
+{
+   if (s->sync && s->sync->avctx)
+      av.wait_data(s->sync->avctx, s->map[0]);
+}
+
+static void
+spe_proc_destroy(struct pipe_video_codec *codec)
+{
+   struct nv30_spe_proc *proc = (struct nv30_spe_proc *)codec;
+
+   if (proc->bwdif)
+      av.bw_free(proc->bwdif);
+   FREE(proc);
+}
+
+static void
+spe_proc_begin_frame(struct pipe_video_codec *codec, struct pipe_video_buffer *target,
+                     struct pipe_picture_desc *picture)
+{
+   ((struct nv30_spe_proc *)codec)->target = spe_surface(target);
+}
+
+static bool
+spe_same_frame(const struct spe_surface *a, const struct spe_surface *b)
+{
+   return a && b && a->vl->buffer_format == b->vl->buffer_format &&
+          a->vl->width == b->vl->width && a->vl->height == b->vl->height;
+}
+
 static int
-spe_count(void)
+spe_proc_process_frame(struct pipe_video_codec *codec, struct pipe_video_buffer *source,
+                       const struct pipe_vpp_desc *vpp)
+{
+   struct nv30_spe_proc *proc = (struct nv30_spe_proc *)codec;
+   struct spe_surface *cur = spe_surface(source), *t = proc->target, *prev, *next;
+   const struct u_rect *src = &vpp->src_region, *dst = &vpp->dst_region;
+   const uint8_t *p[3], *c[3], *n[3];
+   unsigned i;
+
+   /* a whole frame of the same size and format, else the compositor */
+   if (!vpp->deint.valid || !spe_same_frame(cur, t) || memcmp(src, dst, sizeof(*src)) ||
+       src->x0 || src->y0 || src->x1 != (int)cur->vl->width || src->y1 != (int)cur->vl->height ||
+       vpp->orientation)
+      return -1;
+   prev = spe_surface(vpp->deint.prev);
+   next = spe_surface(vpp->deint.next);
+   if (!spe_same_frame(prev, cur))
+      prev = cur;
+   if (!spe_same_frame(next, cur))
+      next = cur;
+   if (!proc->bwdif) {
+      const char *e = getenv("PS3RSX_DEINT_SPES");
+
+      proc->bwdif = av.bw_alloc(e ? atoi(e) : 2);
+      if (!proc->bwdif)
+         return -1;
+   }
+   spe_surface_sync(prev);
+   spe_surface_sync(cur);
+   spe_surface_sync(next);
+   for (i = 0; i < 3; i++) {
+      p[i] = prev->map[i];
+      c[i] = cur->map[i];
+      n[i] = next->map[i];
+   }
+   /* the field kept: interpolated are the other rows */
+   return av.bw_yuv420(proc->bwdif, t->vram, t->vram_pitch, p, c, n, cur->pitch,
+                       cur->vl->width, cur->vl->height, vpp->deint.bottom_field,
+                       !vpp->deint.bottom_field_first, vpp->deint.spatial_only) < 0 ? -1 : 0;
+}
+
+static int
+spe_proc_end_frame(struct pipe_video_codec *codec, struct pipe_video_buffer *target,
+                   struct pipe_picture_desc *picture)
+{
+   /* done when process_frame returns */
+   if (picture->out_fence)
+      *picture->out_fence = NULL;
+   return 0;
+}
+
+static struct pipe_video_codec *
+nv30_spe_create_processor(struct pipe_context *pipe, const struct pipe_video_codec *templ)
+{
+   struct nv30_spe_proc *proc;
+
+   if (!spe_load_avfilter() || !(proc = CALLOC_STRUCT(nv30_spe_proc)))
+      return NULL;
+   proc->base = *templ;
+   proc->base.context = pipe;
+   proc->base.destroy = spe_proc_destroy;
+   proc->base.begin_frame = spe_proc_begin_frame;
+   proc->base.process_frame = spe_proc_process_frame;
+   proc->base.end_frame = spe_proc_end_frame;
+   return &proc->base;
+}
+
+/* slice SPEs: H.264 5 plus its loop filter SPE; MPEG-2 4, leaving 2 for
+ * deinterlacing */
+static int
+spe_count(enum pipe_video_format format)
 {
    const char *e = getenv("PS3RSX_VIDEO_SPES");
 
-   return e ? atoi(e) : 5;
+   return e ? atoi(e) : format == PIPE_VIDEO_FORMAT_MPEG12 ? 4 : 5;
 }
+
+static struct pipe_video_codec *
+nv30_spe_create_processor(struct pipe_context *pipe, const struct pipe_video_codec *templ);
 
 struct pipe_video_codec *
 nv30_spe_create_decoder(struct pipe_context *pipe, const struct pipe_video_codec *templ)
 {
+   const enum pipe_video_format format = u_reduce_video_profile(templ->profile);
    struct nv30_spe_decoder *dec;
    const AVCodec *codec;
    AVDictionary *opts = NULL;
    char n[16];
 
-   if (u_reduce_video_profile(templ->profile) != PIPE_VIDEO_FORMAT_MPEG4_AVC ||
+   if (templ->entrypoint == PIPE_VIDEO_ENTRYPOINT_PROCESSING)
+      return nv30_spe_create_processor(pipe, templ);
+   if ((format != PIPE_VIDEO_FORMAT_MPEG4_AVC && format != PIPE_VIDEO_FORMAT_MPEG12) ||
        templ->entrypoint != PIPE_VIDEO_ENTRYPOINT_BITSTREAM || !spe_load_avcodec())
       return NULL;
-   codec = av.find_decoder(AV_CODEC_ID_H264);
+   codec = av.find_decoder(format == PIPE_VIDEO_FORMAT_MPEG12 ? AV_CODEC_ID_MPEG2VIDEO : AV_CODEC_ID_H264);
    dec = CALLOC_STRUCT(nv30_spe_decoder);
-   if (!codec || !dec)
+   if (!codec || !dec || !(dec->sync = CALLOC_STRUCT(spe_sync)))
       goto fail;
+   dec->format = format;
    dec->base = *templ;
    dec->base.context = pipe;
    dec->base.destroy = spe_decoder_destroy;
@@ -749,13 +1123,15 @@ nv30_spe_create_decoder(struct pipe_context *pipe, const struct pipe_video_codec
    dec->avctx->thread_count = 1;
    /* the application sees every picture, intact or not */
    dec->avctx->flags |= AV_CODEC_FLAG_OUTPUT_CORRUPT;
-   snprintf(n, sizeof(n), "%d", spe_count());
+   snprintf(n, sizeof(n), "%d", spe_count(format));
    av.dict_set(&opts, "spe", n, 0);
    if (av.open2(dec->avctx, codec, &opts) < 0) {
       av.dict_free(&opts);
       goto fail;
    }
    av.dict_free(&opts);
+   dec->sync->refs = 1;
+   dec->sync->avctx = dec->avctx;
    return &dec->base;
 
 fail:
@@ -766,6 +1142,7 @@ fail:
          av.packet_free(&dec->pkt);
       if (dec->frame)
          av.frame_free(&dec->frame);
+      FREE(dec->sync);
       FREE(dec);
    }
    return NULL;
@@ -775,6 +1152,12 @@ bool
 nv30_spe_video_available(void)
 {
    return spe_load_avcodec();
+}
+
+static bool
+nv30_spe_deint_available(void)
+{
+   return spe_load_avfilter();
 }
 
 #else
@@ -791,29 +1174,51 @@ nv30_spe_video_available(void)
    return false;
 }
 
+static bool
+nv30_spe_deint_available(void)
+{
+   return false;
+}
+
 #endif
 
 static int
 nv30_spe_get_video_param(struct pipe_screen *pscreen, enum pipe_video_profile profile,
                          enum pipe_video_entrypoint entrypoint, enum pipe_video_cap param)
 {
-   bool h264 = entrypoint == PIPE_VIDEO_ENTRYPOINT_BITSTREAM &&
-               (profile == PIPE_VIDEO_PROFILE_MPEG4_AVC_CONSTRAINED_BASELINE ||
-                profile == PIPE_VIDEO_PROFILE_MPEG4_AVC_MAIN ||
-                profile == PIPE_VIDEO_PROFILE_MPEG4_AVC_HIGH);
+   const bool decode = entrypoint == PIPE_VIDEO_ENTRYPOINT_BITSTREAM &&
+                       (profile == PIPE_VIDEO_PROFILE_MPEG4_AVC_CONSTRAINED_BASELINE ||
+                        profile == PIPE_VIDEO_PROFILE_MPEG4_AVC_MAIN ||
+                        profile == PIPE_VIDEO_PROFILE_MPEG4_AVC_HIGH ||
+                        profile == PIPE_VIDEO_PROFILE_MPEG2_SIMPLE ||
+                        profile == PIPE_VIDEO_PROFILE_MPEG2_MAIN);
+   const bool proc = entrypoint == PIPE_VIDEO_ENTRYPOINT_PROCESSING;
 
    switch (param) {
    case PIPE_VIDEO_CAP_SUPPORTED:
-      return h264 && nv30_spe_video_available();
+      return (decode && nv30_spe_video_available()) || (proc && nv30_spe_deint_available());
    case PIPE_VIDEO_CAP_MAX_WIDTH:
       return 1920;
    case PIPE_VIDEO_CAP_MAX_HEIGHT:
       return 1088;
    case PIPE_VIDEO_CAP_SUPPORTS_PROGRESSIVE:
       return 1;
-   /* the decoder writes every pixel; surfaces in GART are no render targets */
+   /* the decoder writes every pixel; the surfaces are no render targets */
    case PIPE_VIDEO_CAP_SKIP_CLEAR_SURFACE:
       return 1;
+   case PIPE_VIDEO_CAP_VPP_DEINTERLACE:
+      return proc && nv30_spe_deint_available();
+   /* the compositor (the fallback) limits, the RSX's texture size */
+   case PIPE_VIDEO_CAP_VPP_MAX_INPUT_WIDTH:
+   case PIPE_VIDEO_CAP_VPP_MAX_INPUT_HEIGHT:
+   case PIPE_VIDEO_CAP_VPP_MAX_OUTPUT_WIDTH:
+   case PIPE_VIDEO_CAP_VPP_MAX_OUTPUT_HEIGHT:
+      return proc ? 4096 : 0;
+   case PIPE_VIDEO_CAP_VPP_MIN_INPUT_WIDTH:
+   case PIPE_VIDEO_CAP_VPP_MIN_INPUT_HEIGHT:
+   case PIPE_VIDEO_CAP_VPP_MIN_OUTPUT_WIDTH:
+   case PIPE_VIDEO_CAP_VPP_MIN_OUTPUT_HEIGHT:
+      return proc ? 16 : 0;
    default:
       return 0;
    }
