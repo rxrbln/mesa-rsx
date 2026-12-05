@@ -32,6 +32,7 @@
 #include "nv30/nv30_screen.h"
 #include "nv30/nv30_resource.h"
 #include "nv30/nv30_video_spe.h"
+#include "nv30/nv30_video_spe_priv.h"
 
 #if __has_include(<libavcodec/avcodec.h>)
 #include <libavcodec/avcodec.h>
@@ -64,31 +65,7 @@ spe_sync_unref(struct spe_sync **p)
    *p = NULL;
 }
 
-/* a decode surface: the picture in XDR, where the SPEs decode it and read
- * it as a reference, and the RSX's copy in its local memory (the VA-API
- * view: export, images, display), written by an SPE after the decode; kept
- * until the last of the VA surface and libavcodec's references is dropped */
-struct spe_surface {
-   struct pipe_video_buffer *vl;
-   void (*vl_destroy)(struct pipe_video_buffer *);
-   uint8_t *xdr;
-   uint8_t *map[3];                     /* in XDR */
-   int pitch[3];
-   unsigned rows[3];
-   uint8_t *vram[3];                    /* CPU (SPE) view of the RSX copy */
-   int vram_pitch[3];
-   unsigned width;
-   int refs;
-   struct spe_sync *sync;
-};
-
-static struct spe_surface *
-spe_surface(struct pipe_video_buffer *buf)
-{
-   return buf ? buf->associated_data : NULL;
-}
-
-static void
+void
 spe_surface_unref(struct spe_surface *s)
 {
    if (--s->refs)
@@ -731,6 +708,7 @@ spe_get_buffer2(AVCodecContext *avctx, AVFrame *frame, int flags)
    if (!frame->buf[0])
       return AVERROR(ENOMEM);
    s->refs++;
+   s->vram_only = false;
    if (s->sync != dec->sync) {
       spe_sync_unref(&s->sync);
       s->sync = dec->sync;
@@ -1013,16 +991,16 @@ spe_proc_process_frame(struct pipe_video_codec *codec, struct pipe_video_buffer 
    const uint8_t *p[3], *c[3], *n[3];
    unsigned i;
 
-   /* a whole frame of the same size and format, else the compositor */
-   if (!vpp->deint.valid || !spe_same_frame(cur, t) || memcmp(src, dst, sizeof(*src)) ||
+   /* a whole frame of the same size and format in XDR, else the compositor */
+   if (!vpp->deint.valid || !spe_same_frame(cur, t) || cur->vram_only || memcmp(src, dst, sizeof(*src)) ||
        src->x0 || src->y0 || src->x1 != (int)cur->vl->width || src->y1 != (int)cur->vl->height ||
        vpp->orientation)
       return -1;
    prev = spe_surface(vpp->deint.prev);
    next = spe_surface(vpp->deint.next);
-   if (!spe_same_frame(prev, cur))
+   if (!spe_same_frame(prev, cur) || prev->vram_only)
       prev = cur;
-   if (!spe_same_frame(next, cur))
+   if (!spe_same_frame(next, cur) || next->vram_only)
       next = cur;
    if (!proc->bwdif) {
       const char *e = getenv("PS3RSX_DEINT_SPES");
@@ -1192,11 +1170,14 @@ nv30_spe_get_video_param(struct pipe_screen *pscreen, enum pipe_video_profile pr
                         profile == PIPE_VIDEO_PROFILE_MPEG4_AVC_HIGH ||
                         profile == PIPE_VIDEO_PROFILE_MPEG2_SIMPLE ||
                         profile == PIPE_VIDEO_PROFILE_MPEG2_MAIN);
+   const bool av1 = entrypoint == PIPE_VIDEO_ENTRYPOINT_BITSTREAM &&
+                    profile == PIPE_VIDEO_PROFILE_AV1_MAIN;
    const bool proc = entrypoint == PIPE_VIDEO_ENTRYPOINT_PROCESSING;
 
    switch (param) {
    case PIPE_VIDEO_CAP_SUPPORTED:
-      return (decode && nv30_spe_video_available()) || (proc && nv30_spe_deint_available());
+      return (decode && nv30_spe_video_available()) || (av1 && nv30_spe_av1_available()) ||
+             (proc && nv30_spe_deint_available());
    case PIPE_VIDEO_CAP_MAX_WIDTH:
       return 1920;
    case PIPE_VIDEO_CAP_MAX_HEIGHT:
@@ -1241,9 +1222,18 @@ nv30_spe_screen_init_video(struct pipe_screen *pscreen)
    pscreen->is_video_format_supported = nv30_spe_is_video_format_supported;
 }
 
+static struct pipe_video_codec *
+nv30_spe_create_codec(struct pipe_context *pipe, const struct pipe_video_codec *templ)
+{
+   if (templ->entrypoint == PIPE_VIDEO_ENTRYPOINT_BITSTREAM &&
+       u_reduce_video_profile(templ->profile) == PIPE_VIDEO_FORMAT_AV1)
+      return nv30_spe_av1_create_decoder(pipe, templ);
+   return nv30_spe_create_decoder(pipe, templ);
+}
+
 void
 nv30_spe_context_init_video(struct pipe_context *pipe)
 {
-   pipe->create_video_codec = nv30_spe_create_decoder;
+   pipe->create_video_codec = nv30_spe_create_codec;
    pipe->create_video_buffer = nv30_spe_video_buffer_create;
 }
